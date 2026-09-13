@@ -404,7 +404,7 @@ function famOf(s){
   if (s.startsWith('cb_') || s === 'ENS') return 1;
   return 3;
 }
-const EXEC = {FILLED:'Filled (Bybit Demo)', VETO:'Risk Vetoed', HOLD:'Hold (No Order)', REJECTED:'Rejected'};
+const EXEC = {FILLED:'Filled (Bybit Demo)', VETO:'Risk Vetoed', HOLD:'Hold (No Order)', REJECTED:'Rejected', BLOCKED:'BLOCKED (Bybit API Auth/IP Required)'};
 const REASON = {
   'Price moved beyond neural observation tolerance':'Price moved beyond neural observation tolerance',
   'Order cooldown':'Order cooldown active (min 60s interval)',
@@ -994,7 +994,10 @@ function drawPanels(){
   }
 
   $('#side').textContent = SIDE_ZH[e.side]; $('#side').className = 'big ' + e.side + (e.execution === 'VETO' ? ' vetoed' : '');
-  $('#exec').innerHTML = `Execution: <strong${e.execution === 'VETO' ? ' class="veto"' : ''}>${EXEC[e.execution] || e.execution}</strong>` + (e.reason ? `<br>${REASON[e.reason] || e.reason}` : '') +
+  const isBlocked = e.execution === 'BLOCKED';
+  const execStyle = e.execution === 'VETO' ? ' class="veto"' : isBlocked ? ' style="color: var(--sell);"' : '';
+  const reasonClass = isBlocked ? ' style="color: #f87171; font-size: 11px; font-weight: 500;"' : '';
+  $('#exec').innerHTML = `Execution: <strong${execStyle}>${EXEC[e.execution] || e.execution}</strong>` + (e.reason ? `<br><span${reasonClass}>${REASON[e.reason] || e.reason}</span>` : '') +
     `<br>Cash: ${(+lg.cash || 0).toFixed(2)} USDT` + (lg.positions && Object.keys(lg.positions).length ? `, Position: ${Object.entries(lg.positions).map(([k, v]) => `${fmtQty(+v)} ${k.split('-')[0]}`).join(', ')}` : '');
   const hzMax = Math.max(20, e.left_hz, e.right_hz);
   setBar('#barL', e.left_hz, hzMax); setBar('#barR', e.right_hz, hzMax);

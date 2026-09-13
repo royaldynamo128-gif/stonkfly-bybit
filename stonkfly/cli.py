@@ -239,7 +239,12 @@ def main():
                     take_profit=risk_action.get("take_profit"),
                 )
                 order_result["action"] = risk_action["action"]
-                order_result["reason"] = risk_action.get("reason", "")
+                if order_result.get("status") == "FILLED":
+                    order_result["reason"] = risk_action.get("reason", "")
+                else:
+                    broker_reason = order_result.get("reason") or f"Bybit retCode {order_result.get('retCode', 'unknown')}"
+                    order_result["intent"] = risk_action.get("reason", "")
+                    order_result["reason"] = f"{risk_action.get('action')}: {broker_reason}"
 
                 if order_result.get("status") == "FILLED":
                     last_trade_entry_price = mid_price
