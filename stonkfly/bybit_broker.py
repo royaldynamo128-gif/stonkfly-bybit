@@ -33,6 +33,7 @@ class BybitDemoBroker:
         self.target_leverage: float = 100.0
         self.verified_leverage: Optional[float] = None
         self.ip_restricted: bool = False
+        self._last_probe_time: float = 0.0
 
         # HARD SAFETY CHECK: Refuse non-demo domain
         if self.client.domain != DEMO_DOMAIN:
@@ -137,6 +138,36 @@ class BybitDemoBroker:
             "positions": positions,
         }
 
+    def check_ip_recovery(self) -> bool:
+        """
+        Probes Bybit Demo if currently marked as IP restricted to dynamically
+        detect when IP whitelist or 'No IP restriction' takes effect.
+        """
+        if not self.ip_restricted or not self.client.is_authenticated():
+            return not self.ip_restricted
+
+        now = time.time()
+        if now - self._last_probe_time < 15.0:
+            return False
+        self._last_probe_time = now
+
+        logger.info("Probing Bybit Demo API for IP whitelist update...")
+        bal = self.client.fetch_wallet_balance()
+        if bal.get("status") == "ok":
+            self.ip_restricted = False
+            self.client.set_leverage(
+                symbol=self.symbol,
+                buy_leverage=str(int(self.target_leverage)),
+                sell_leverage=str(int(self.target_leverage)),
+            )
+            self.verified_leverage = self.target_leverage
+            logger.info("Bybit Demo IP restriction cleared! Live 100x order execution enabled.")
+            return True
+        elif bal.get("retCode") == 10010:
+            self.ip_restricted = True
+            return False
+        return False
+
     def verify_balances(self) -> None:
         """Verifies account balance before submitting an order."""
         if not self.client.is_authenticated() or self.ip_restricted:
@@ -149,8 +180,11 @@ class BybitDemoBroker:
 
     def reconcile(self) -> list[Dict[str, Any]]:
         """Queries Bybit Demo positions directly."""
-        if not self.client.is_authenticated() or self.ip_restricted:
+        if not self.client.is_authenticated():
             return []
+        if self.ip_restricted:
+            if not self.check_ip_recovery():
+                return []
         pos_res = self.client.fetch_positions(symbol=self.symbol)
         if pos_res.get("status") == "ok":
             return pos_res.get("positions", [])
@@ -178,11 +212,12 @@ class BybitDemoBroker:
             }
 
         if self.ip_restricted:
-            return {
-                "status": "BLOCKED",
-                "retCode": 10010,
-                "reason": "Bybit Demo IP Unmatched: please whitelist current public IP in Bybit Demo API settings",
-            }
+            if not self.check_ip_recovery():
+                return {
+                    "status": "BLOCKED",
+                    "retCode": 10010,
+                    "reason": "Bybit Demo IP Unmatched: please whitelist current public IP in Bybit Demo API settings",
+                }
 
         order_res = self.client.place_demo_order(
             symbol=symbol,
