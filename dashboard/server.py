@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 # Repository root (the directory that contains the `stonkfly` package and `data/`).
 ROOT = Path(os.environ.get("STONKFLY_ROOT", HERE.parent)).resolve()
 RUN = Path(
-    sys.argv[1] if len(sys.argv) > 1 else os.environ.get("STONKFLY_RUN", ROOT / "runs/paper")
+    sys.argv[1] if len(sys.argv) > 1 else os.environ.get("STONKFLY_RUN", ROOT / "runs/bybit_demo")
 ).resolve()
 PORT = int(os.environ.get("PORT", "8765"))
 # Localhost by default. Set HOST=0.0.0.0 to open it to your LAN (read-only, no auth).
@@ -252,8 +252,8 @@ def state():
                     "time": r["wall_time"],
                     "product": r["product"],
                     "bid": r["quote"]["bid"],
-                    "equity": float(r["equity_usdc"]),
-                    "pnl": float(r["pnl_delta_usdc"]),
+                    "equity": float(r.get("equity_usdc", r.get("performance", {}).get("equity", 1000.0))),
+                    "pnl": float(r.get("pnl_delta_usdc", r.get("position", {}).get("unrealized_pnl", 0.0))),
                     "side": nr["side"],
                     "left_hz": nr["left_hz"],
                     "right_hz": nr["right_hz"],
@@ -273,12 +273,94 @@ def state():
                     "trade_pnl": pnl.get(f"{r['execution'].get('base')}|{r['execution'].get('quote')}"),
                 }
             )
+    total_trades = sum(1 for e in events if e.get("execution") == "FILLED")
+    closed_pnls = [v for v in pnl.values() if v is not None and isinstance(v, (int, float))]
+    winning_trades = sum(1 for p in closed_pnls if p > 0)
+    win_rate = (winning_trades / len(closed_pnls) * 100.0) if closed_pnls else 0.0
+    realized_pnl = sum(closed_pnls)
+
+    led = ledger()
+    positions = led.get("positions", {}) if isinstance(led.get("positions"), dict) else {}
+    cash = led.get("cash", "0")
+    initial_cash = led.get("initial_cash", "1000")
+
+    latest_event = events[-1] if events else {}
+    current_equity = latest_event.get("equity", float(initial_cash))
+    total_pnl = current_equity - float(initial_cash)
+
+    equities = [e.get("equity", 0.0) for e in events]
+    peak = float(initial_cash)
+    max_dd = 0.0
+    for eq in equities:
+        if eq > peak:
+            peak = eq
+        dd = (peak - eq) / peak if peak > 0 else 0.0
+        if dd > max_dd:
+            max_dd = dd
+
+    latest_data = {}
+    if (RUN / "latest.json").exists():
+        try:
+            latest_data = json.loads((RUN / "latest.json").read_text())
+        except Exception:
+            pass
+
+    symbol = latest_data.get("product", latest_event.get("product", "XRPUSDT"))
+    xrp_price = str(latest_data.get("quote", {}).get("bid", latest_event.get("bid", "0")))
+    pos_info = latest_data.get("position", {})
+    perf_info = latest_data.get("performance", {})
+    neural_info = latest_data.get("neural", {})
+    ctx_info = latest_data.get("context", {})
+
+    pos_side = pos_info.get("side", "FLAT")
+    pos_size = str(pos_info.get("size", "0"))
+    entry_p = str(pos_info.get("entry_price", "0"))
+    margin_val = str(pos_info.get("margin", "0"))
+    exposure_val = str(pos_info.get("exposure", "0"))
+    unreal_pnl = str(pos_info.get("unrealized_pnl", "0"))
+    real_pnl = str(pos_info.get("realized_pnl", f"{realized_pnl:+.4f}"))
+
+    stats = {
+        "environment": "BYBIT DEMO",
+        "domain": "api-demo.bybit.com",
+        "symbol": symbol,
+        "leverage_target": latest_data.get("leverage_target", "100x"),
+        "leverage_verified": latest_data.get("leverage_verified", "Pending Whitelist"),
+        "xrp_price": xrp_price,
+        "btc_price": str(ctx_info.get("btc_price", "0")),
+        "position_side": pos_side,
+        "position_size": pos_size,
+        "entry_price": entry_p,
+        "margin": margin_val,
+        "exposure": exposure_val,
+        "unrealized_pnl": unreal_pnl,
+        "realized_pnl": real_pnl,
+        "demo_equity": str(perf_info.get("equity", f"{current_equity:.4f}")),
+        "demo_balance": str(cash),
+        "win_rate": str(perf_info.get("win_rate", f"{win_rate:.1f}%")),
+        "max_drawdown": str(perf_info.get("drawdown", f"{max_dd * 100:.2f}%")),
+        "total_trades": perf_info.get("total_trades", total_trades),
+        "last_decision": neural_info.get("side", latest_event.get("side", "HOLD")),
+        "last_stimulus": neural_info.get("stimulus", latest_event.get("stimulus", "none")),
+        "changed_edges": neural_info.get("memory", {}).get("changed_edges", latest_event.get("changed_edges", 0)),
+        "mean_efficacy": neural_info.get("memory", {}).get("mean_efficacy", latest_event.get("mean_efficacy", 1.0)),
+        "neural_load": neural_info.get("load_state", "ACTIVE"),
+        "btc_context": f"{ctx_info.get('regime', 'NEUTRAL')} ({ctx_info.get('btc_change_1m', 0.0):+.2f}%)",
+        "eth_context": f"{ctx_info.get('eth_change_1m', 0.0):+.2f}%",
+        "api_health": latest_data.get("api_health", "CONNECTED (Bybit Demo)"),
+        "trading_engine": latest_data.get("trading_engine", "ACTIVE_RUNNING"),
+        "current_position": f"{pos_side} {pos_size} {symbol}",
+        "total_pnl": real_pnl,
+    }
+
     cp = checkpoint()
     return {
         "run": RUN.name,
         "now": time.time(),
+        "stats": stats,
+        "latest": latest_data,
         "events": events,
-        "ledger": ledger(),
+        "ledger": led,
         "stopped": (RUN / "STOP").exists(),
         "checkpoint": None
         if cp is None

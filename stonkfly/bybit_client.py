@@ -1,0 +1,357 @@
+"""
+stonkfly/bybit_client.py
+========================
+Official Bybit V5 Unified Trading REST Client specifically and strictly restricted
+to the Bybit Demo Trading environment (https://api-demo.bybit.com).
+
+HARD SAFETY RULES:
+  - Connects ONLY to https://api-demo.bybit.com.
+  - Hard-fails if any other domain (e.g. api.bybit.com or testnet) is specified.
+  - Zero live-money order execution possible through this client.
+  - Never logs or exposes API secret keys.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+import os
+import time
+from decimal import Decimal
+from typing import Any, Dict, List, Optional
+import requests
+
+logger = logging.getLogger("stonkfly.bybit_client")
+
+DEMO_DOMAIN = "api-demo.bybit.com"
+
+
+class BybitDemoClient:
+    """
+    Client for interacting strictly with Bybit V5 Unified Trading Demo REST API.
+    """
+
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        api_secret: Optional[str] = None,
+        domain: str = DEMO_DOMAIN,
+    ) -> None:
+        # HARD SAFETY CHECK: Refuse any non-demo domain
+        if domain != DEMO_DOMAIN:
+            raise RuntimeError(
+                f"SAFETY VIOLATION: Stonkfly Bybit client strictly forbids domain '{domain}'. "
+                f"Only '{DEMO_DOMAIN}' (Bybit Demo Trading) is permitted."
+            )
+        self.domain = DEMO_DOMAIN
+        self.base_url = f"https://{self.domain}"
+
+        self.api_key = api_key or os.getenv("BYBIT_DEMO_API_KEY", "")
+        self.api_secret = api_secret or os.getenv("BYBIT_DEMO_API_SECRET", "")
+        self._time_offset_ms: int = 0
+        self._instrument_cache: Dict[str, Dict[str, Any]] = {}
+
+    def is_authenticated(self) -> bool:
+        return bool(self.api_key and self.api_secret)
+
+    def _generate_signature(
+        self, timestamp: str, recv_window: str, payload: str
+    ) -> str:
+        param_str = f"{timestamp}{self.api_key}{recv_window}{payload}"
+        return hmac.new(
+            self.api_secret.encode("utf-8"),
+            param_str.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def sync_server_time(self) -> int:
+        """Fetches server time from Bybit Demo and updates local time offset."""
+        url = f"{self.base_url}/v5/market/time"
+        try:
+            start_local = int(time.time() * 1000)
+            res = requests.get(url, timeout=5)
+            end_local = int(time.time() * 1000)
+            if res.status_code == 200:
+                data = res.json()
+                if data.get("retCode") == 0 and "time" in data:
+                    server_time = int(data["time"])
+                    latency = (end_local - start_local) // 2
+                    self._time_offset_ms = (server_time + latency) - end_local
+                    logger.info("Bybit Demo server time synced. Offset: %d ms", self._time_offset_ms)
+                    return self._time_offset_ms
+        except Exception as e:
+            logger.warning("Failed to sync server time: %s", e)
+        return 0
+
+    def _request(
+        self, method: str, endpoint: str, params: Optional[Dict[str, Any]] = None, data: Optional[Dict[str, Any]] = None, auth: bool = True
+    ) -> Dict[str, Any]:
+        url = f"{self.base_url}{endpoint}"
+        headers = {
+            "Content-Type": "application/json",
+            "X-Referer": "stonkfly-bybit-demo",
+        }
+
+        if auth:
+            if not self.is_authenticated():
+                return {
+                    "status": "error",
+                    "retCode": -1,
+                    "retMsg": "Bybit Demo API credentials not configured",
+                }
+
+            now_ms = int(time.time() * 1000) + self._time_offset_ms
+            timestamp = str(now_ms)
+            recv_window = "5000"
+
+            if method.upper() == "GET":
+                query_str = ""
+                if params:
+                    query_str = "&".join(f"{k}={v}" for k, v in sorted(params.items()))
+                payload = query_str
+            else:
+                payload = json.dumps(data) if data else ""
+
+            signature = self._generate_signature(timestamp, recv_window, payload)
+            headers.update({
+                "X-BAPI-API-KEY": self.api_key,
+                "X-BAPI-SIGN": signature,
+                "X-BAPI-TIMESTAMP": timestamp,
+                "X-BAPI-RECV-WINDOW": recv_window,
+            })
+
+        try:
+            if method.upper() == "GET":
+                res = requests.get(url, headers=headers, params=params, timeout=10)
+            else:
+                res = requests.post(url, headers=headers, json=data, timeout=10)
+
+            if res.status_code != 200:
+                return {
+                    "status": "error",
+                    "status_code": res.status_code,
+                    "retCode": -1,
+                    "retMsg": f"HTTP {res.status_code}: {res.text[:200]}",
+                }
+
+            resp_json = res.json()
+            ret_code = resp_json.get("retCode", -1)
+            ret_msg = resp_json.get("retMsg", "")
+
+            if ret_code == 0:
+                return {
+                    "status": "ok",
+                    "retCode": 0,
+                    "retMsg": ret_msg,
+                    "result": resp_json.get("result", {}),
+                }
+            elif ret_code == 10010:
+                logger.error("Bybit Demo IP Unmatched: current public IP is not in API key whitelist.")
+                return {
+                    "status": "error",
+                    "retCode": 10010,
+                    "retMsg": "Unmatched IP: please whitelist current public IP in Bybit Demo API settings",
+                    "result": {},
+                }
+            else:
+                return {
+                    "status": "error",
+                    "retCode": ret_code,
+                    "retMsg": ret_msg,
+                    "result": resp_json.get("result", {}),
+                }
+
+        except Exception as e:
+            logger.error("Bybit Demo request failed (%s %s): %s", method, endpoint, e)
+            return {
+                "status": "error",
+                "retCode": -1,
+                "retMsg": str(e),
+            }
+
+    # Public Market Data Endpoints
+    def fetch_server_time(self) -> Dict[str, Any]:
+        return self._request("GET", "/v5/market/time", auth=False)
+
+    def fetch_ticker(self, symbol: str = "BTCUSDT", category: str = "linear") -> Dict[str, Any]:
+        return self._request(
+            "GET",
+            "/v5/market/tickers",
+            params={"category": category, "symbol": symbol},
+            auth=False,
+        )
+
+    def fetch_orderbook(self, symbol: str = "BTCUSDT", category: str = "linear", limit: int = 1) -> Dict[str, Any]:
+        return self._request(
+            "GET",
+            "/v5/market/orderbook",
+            params={"category": category, "symbol": symbol, "limit": limit},
+            auth=False,
+        )
+
+    def fetch_klines(
+        self, symbol: str = "BTCUSDT", interval: str = "1", limit: int = 120, category: str = "linear"
+    ) -> Dict[str, Any]:
+        return self._request(
+            "GET",
+            "/v5/market/kline",
+            params={"category": category, "symbol": symbol, "interval": interval, "limit": limit},
+            auth=False,
+        )
+
+    def fetch_instrument_info(self, symbol: str = "BTCUSDT", category: str = "linear") -> Dict[str, Any]:
+        if symbol in self._instrument_cache:
+            return self._instrument_cache[symbol]
+        res = self._request(
+            "GET",
+            "/v5/market/instruments-info",
+            params={"category": category, "symbol": symbol},
+            auth=False,
+        )
+        if res.get("status") == "ok":
+            items = res.get("result", {}).get("list", [])
+            if items:
+                self._instrument_cache[symbol] = items[0]
+                return items[0]
+        return {}
+
+    # Authenticated Demo Trading Endpoints
+    def fetch_wallet_balance(self, account_type: str = "UNIFIED") -> Dict[str, Any]:
+        res = self._request("GET", "/v5/account/wallet-balance", params={"accountType": account_type}, auth=True)
+        if res.get("status") == "ok":
+            items = res.get("result", {}).get("list", [])
+            if items:
+                acc = items[0]
+                total_equity = float(acc.get("totalEquity", 0.0) or 0.0)
+                wallet_bal = float(acc.get("totalWalletBalance", 0.0) or 0.0)
+                coins = acc.get("coin", [])
+                usdt_coin = next((c for c in coins if c.get("coin") == "USDT"), {})
+                usdt_equity = float(usdt_coin.get("equity", 0.0) or 0.0)
+                usdt_balance = float(usdt_coin.get("walletBalance", 0.0) or 0.0)
+                unrealized_pnl = float(usdt_coin.get("unrealisedPnl", 0.0) or 0.0)
+                return {
+                    "status": "ok",
+                    "retCode": 0,
+                    "retMsg": "OK",
+                    "total_equity": total_equity,
+                    "total_wallet_balance": wallet_bal,
+                    "usdt_equity": usdt_equity or total_equity,
+                    "usdt_balance": usdt_balance or wallet_bal,
+                    "unrealized_pnl": unrealized_pnl,
+                }
+        return res
+
+    def fetch_positions(self, symbol: str = "BTCUSDT", category: str = "linear") -> Dict[str, Any]:
+        res = self._request("GET", "/v5/position/list", params={"category": category, "symbol": symbol}, auth=True)
+        if res.get("status") == "ok":
+            items = res.get("result", {}).get("list", [])
+            positions = []
+            for p in items:
+                size = float(p.get("size", 0.0) or 0.0)
+                if size > 0:
+                    positions.append({
+                        "symbol": p.get("symbol"),
+                        "side": p.get("side"),  # "Buy" or "Sell"
+                        "size": size,
+                        "avg_price": float(p.get("avgPrice", 0.0) or 0.0),
+                        "mark_price": float(p.get("markPrice", 0.0) or 0.0),
+                        "liq_price": float(p.get("liqPrice", 0.0) or 0.0),
+                        "unrealised_pnl": float(p.get("unrealisedPnl", 0.0) or 0.0),
+                        "leverage": float(p.get("leverage", 1.0) or 1.0),
+                        "position_im": float(p.get("positionIM", 0.0) or 0.0),
+                        "position_value": float(p.get("positionValue", 0.0) or 0.0),
+                    })
+            return {
+                "status": "ok",
+                "retCode": 0,
+                "retMsg": "OK",
+                "positions": positions,
+            }
+        return res
+
+    def set_leverage(
+        self,
+        symbol: str = "XRPUSDT",
+        buy_leverage: str = "100",
+        sell_leverage: str = "100",
+        category: str = "linear",
+    ) -> Dict[str, Any]:
+        """
+        Sets leverage for a linear derivative contract on Bybit Demo.
+        retCode 110043 indicates leverage is already at requested level.
+        """
+        body = {
+            "category": category,
+            "symbol": symbol,
+            "buyLeverage": str(buy_leverage),
+            "sellLeverage": str(sell_leverage),
+        }
+        res = self._request("POST", "/v5/position/set-leverage", data=body, auth=True)
+        if res.get("retCode") in (0, 110043):
+            return {
+                "status": "ok",
+                "retCode": 0,
+                "retMsg": "OK",
+                "leverage": float(buy_leverage),
+            }
+        return res
+
+    def fetch_risk_limit(self, symbol: str = "XRPUSDT", category: str = "linear") -> Dict[str, Any]:
+        return self._request(
+            "GET",
+            "/v5/market/risk-limit",
+            params={"category": category, "symbol": symbol},
+            auth=False,
+        )
+
+    def place_demo_order(
+        self,
+        symbol: str = "XRPUSDT",
+        side: str = "Buy",  # "Buy" or "Sell"
+        qty: float = 10.0,
+        price: Optional[float] = None,
+        order_type: str = "Market",
+        time_in_force: str = "IOC",
+        reduce_only: bool = False,
+        stop_loss: Optional[float] = None,
+        take_profit: Optional[float] = None,
+        category: str = "linear",
+    ) -> Dict[str, Any]:
+        body: Dict[str, Any] = {
+            "category": category,
+            "symbol": symbol,
+            "side": side.capitalize(),
+            "orderType": order_type.capitalize(),
+            "qty": str(qty),
+            "timeInForce": time_in_force,
+            "reduceOnly": reduce_only,
+        }
+        if price is not None and order_type.lower() == "limit":
+            body["price"] = str(price)
+        if stop_loss is not None:
+            body["stopLoss"] = f"{stop_loss:.4f}"
+        if take_profit is not None:
+            body["takeProfit"] = f"{take_profit:.4f}"
+
+        res = self._request("POST", "/v5/order/create", data=body, auth=True)
+        if res.get("status") == "ok":
+            order_id = res.get("result", {}).get("orderId", "")
+            return {
+                "status": "ok",
+                "retCode": 0,
+                "retMsg": "OK",
+                "executed": True,
+                "order_id": order_id,
+            }
+        return res
+
+    def cancel_demo_order(self, symbol: str = "XRPUSDT", order_id: str = "", category: str = "linear") -> Dict[str, Any]:
+        body = {
+            "category": category,
+            "symbol": symbol,
+            "orderId": order_id,
+        }
+        return self._request("POST", "/v5/order/cancel", data=body, auth=True)
+

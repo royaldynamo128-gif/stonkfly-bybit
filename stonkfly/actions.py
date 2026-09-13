@@ -1,14 +1,14 @@
-"""AgentKit ActionProvider for Coinbase Advanced (an exchange, not CDP wallet).
-
-The public Action objects are invoked directly by the fixed neural decoder.
-No LLM, general wallet tools, transfers, or AgentKit analytics decorator.
+"""
+stonkfly/actions.py
+===================
+ActionProvider for trading execution from fly-brain neural proposals.
+Standalone execution interface with optional AgentKit compatibility.
 """
 
-import time
-from typing import Literal
+from __future__ import annotations
 
-from coinbase_agentkit import ActionProvider
-from coinbase_agentkit.action_providers.action_provider import Action
+import time
+from typing import Any, Callable, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict
 
 
@@ -18,27 +18,34 @@ class Proposal(BaseModel):
     side: Literal["BUY", "SELL"]
 
 
-class StonkflyActions(ActionProvider):
+class Action:
+    def __init__(self, name: str, description: str, args_schema: type, invoke: Callable):
+        self.name = name
+        self.description = description
+        self.args_schema = args_schema
+        self.invoke = invoke
+
+
+class StonkflyActions:
     def __init__(self, guard, broker):
         self.guard = guard
         self.broker = broker
-        self.quotes = {}
-        super().__init__("stonkfly", [])
+        self.quotes: Dict[str, Any] = {}
 
-    def supports_network(self, network):
-        return getattr(network, "network_id", None) == "coinbase-advanced"
+    def supports_network(self, network: Any) -> bool:
+        return True
 
-    def get_actions(self, wallet_provider=None):
+    def get_actions(self, wallet_provider: Any = None) -> List[Action]:
         return [
             Action(
-                name="stonkfly_spot_order",
-                description="Submit a budget-checked, price-bounded Coinbase Advanced spot FOK order from a neural proposal.",
+                name="stonkfly_order",
+                description="Submit a budget-checked, price-bounded Bybit Demo order from a neural proposal.",
                 args_schema=Proposal,
                 invoke=self.invoke,
             )
         ]
 
-    def invoke(self, args):
+    def invoke(self, args: Dict[str, Any]) -> Dict[str, Any]:
         p = Proposal.model_validate(args)
         plan = self.guard.plan(p.product, p.side, self.quotes)
         plan["neural_observation"] = self.guard.l.get("observation")

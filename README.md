@@ -12,7 +12,7 @@ what the fly saw, how the spikes travelled through its brain, what it decided an
 > **Paper trading by default. Not financial advice.** Stonkfly's own README states:
 > *"Profitable learning has not been demonstrated."* See [Disclaimer](#disclaimer).
 
-[繁體中文說明](#繁體中文說明) · [Quick start](#quick-start) · [Dashboard configuration](#dashboard-configuration) · [Credits](#credits)
+[Quick start](#quick-start) · [Dashboard configuration](#dashboard-configuration) · [Credits](#credits)
 
 ---
 
@@ -30,7 +30,7 @@ what the fly saw, how the spikes travelled through its brain, what it decided an
 | **Multiple flies** | Optional links between several dashboards (e.g. a BTC fly and a second fly on another port) |
 | **Day / night theme** | Toggle, remembered per browser; `?theme=light` for screenshots |
 
-The UI text is Traditional Chinese (zh-Hant). The server is read-only: it only reads the run directory and answers `405` to every non-GET request.
+The UI text is English. The server is read-only: it only reads the run directory and answers `405` to every non-GET request.
 
 <p>
 <img src="docs/images/brain.jpg" width="49%" alt="Brain activity view">
@@ -179,50 +179,4 @@ See [THIRD_PARTY.md](THIRD_PARTY.md).
 [MIT](LICENSE). The upstream copyright notice is preserved; the dashboard and ops additions are released under the same MIT terms.
 The MaleCNS data is **not** included and remains under CC BY 4.0.
 
----
 
-## 繁體中文說明
-
-**讓果蠅大腦炒幣的即時儀表板。** 本專案以開源專案 [Stonkfly](https://github.com/nftechie/stonkfly)（作者 Alex Wormuth，MIT）為基礎，
-保留原作者完整 git 歷史與授權，另外加上一個**唯讀網頁儀表板**：即時顯示果蠅眼睛看到的價格圖、訊號在 16.6 萬顆神經元裡傳遞的動畫、
-左右 DNp20 放電差與 DNpe017 閘門、下單結果、多巴胺獎懲，以及 3D 果蠅交易員動畫。
-
-### 功能
-- 大腦＋腹神經索 3D 點雲，每一步重播放電從眼睛擴散的過程（可旋轉、縮放、滑鼠查神經元）
-- 果蠅眼睛：輸入的價格圖＋ 3,335 個亮度感光細胞與 811 個色覺感光細胞的取樣位置
-- 決策卡：DNp20 左／右放電頻率、差值、DNpe017 閘門、風控成交或否決
-- 回饋刺激：賺錢刺激 PAM11 獎勵多巴胺、虧錢刺激 PPL101 懲罰多巴胺
-- 果蠅交易員動畫：買進＝火箭登月、賣出賺錢＝噴鈔派對、賣出虧損＝破帳篷、其他＝搓手洗臉
-- 價格與模擬淨值、DNp20 差值、多巴胺、突觸強度、各腦區放電頻率圖表
-- 多隻果蠅互相連結、白天／黑夜模式
-
-### 快速開始（Linux / macOS；Windows 請用 WSL2）
-```sh
-git clone https://github.com/Bgihe/stonkfly-dashboard.git
-cd stonkfly-dashboard
-python3.11 -m venv .venv && source .venv/bin/activate
-pip install -e '.[test]'
-python -m stonkfly prepare              # 下載神經連結圖資料（約 1.1 GB，只要一次）
-python -m stonkfly run                  # 真實公開 BTC 價格＋ 100 美元模擬帳戶，每分鐘一步
-# 另開一個終端機：
-python dashboard/server.py runs/paper   # 打開 http://127.0.0.1:8765
-```
-沒有網路也能先試：`python -m stonkfly run --fixture --fast --steps 10 --out runs/fixture`，再 `python dashboard/server.py runs/fixture`。
-第一次啟動儀表板會花約一分鐘建立 `dashboard/cache/`。建議 16 GB 記憶體。設定一律用環境變數（見上方 [Dashboard configuration](#dashboard-configuration)），
-想讓區網其他裝置看就設 `HOST=0.0.0.0`（唯讀、沒有登入保護，不要開到公網）。
-
-### 模擬盤與真實交易
-- **預設是 paper（模擬）交易**：用真實公開價格，但成交是模擬的，不需要任何金鑰。
-- 真實下單必須由你自己完成：專用 Coinbase Advanced 子帳戶（最多 100 USDC）、只有 View＋Trade 且**不能轉帳**的金鑰、
-  `.env` 設定 `STONKFLY_LIVE=I_ACCEPT_REAL_TRADES`，再加 `--live` 參數。內建上限：每單最多 10 美元、每天 24 次、
-  兩單至少間隔 60 秒、虧損 20 美元停止下新單（**不會自動平倉**）。
-- `.env`、`coinbase-key.json`、`runs/` 都已排除在 git 之外，千萬不要上傳。
-
-### 免責聲明
-這是科學／藝術實驗，**不是投資建議，也不是交易策略**。原作者明確表示「尚未證明能學會獲利」。
-「決策」是人工設計的固定讀出規則，多巴胺刺激也是工程上加的訊號，不代表果蠅真的會痛或會學會賺錢。
-若自行開啟真實交易，所有風險與損失由你自行承擔。
-
-### 致謝與授權
-程式基於 [nftechie/stonkfly](https://github.com/nftechie/stonkfly)（MIT）；神經連結圖資料為 [MaleCNS v1.0](https://male-cns.janelia.org/)
-（Janelia Research Campus、Google Research 等合作團隊，CC BY 4.0，需另外下載、發表時請引用）。本專案新增的儀表板、動畫與維運腳本同樣以 MIT 釋出。

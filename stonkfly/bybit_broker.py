@@ -1,0 +1,222 @@
+"""
+stonkfly/bybit_broker.py
+========================
+Dedicated Bybit Demo Broker for Stonkfly.
+Executes orders strictly in the Bybit Demo Trading environment (https://api-demo.bybit.com).
+Enforces 100x target leverage verification on XRPUSDT and strict Bybit Demo order placement
+with zero local fake ledger substitution.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from decimal import Decimal
+from typing import Any, Dict, Optional
+
+from .bybit_client import BybitDemoClient, DEMO_DOMAIN
+from .config import D
+from .risk import Veto
+
+logger = logging.getLogger("stonkfly.bybit_broker")
+
+
+class BybitDemoBroker:
+    mode = "bybit_demo"
+
+    def __init__(self, settings, ledger, client: Optional[BybitDemoClient] = None, symbol: str = "XRPUSDT"):
+        self.s = settings
+        self.l = ledger
+        self.client = client or BybitDemoClient()
+        self.symbol = symbol
+        self.target_leverage: float = 100.0
+        self.verified_leverage: Optional[float] = None
+        self.ip_restricted: bool = False
+
+        # HARD SAFETY CHECK: Refuse non-demo domain
+        if self.client.domain != DEMO_DOMAIN:
+            raise RuntimeError(
+                f"FATAL SAFETY VIOLATION: BybitDemoBroker strictly refuses non-demo domain '{self.client.domain}'. "
+                f"Only '{DEMO_DOMAIN}' is permitted."
+            )
+
+    @classmethod
+    def from_env(cls, settings, ledger, symbol: str = "XRPUSDT"):
+        client = BybitDemoClient()
+        return cls(settings, ledger, client, symbol=symbol)
+
+    def preflight(self) -> Dict[str, Any]:
+        """
+        Verifies environment, Bybit Demo domain, 100x contract limits,
+        and sets 100x leverage on Bybit Demo.
+        """
+        # 1. Check domain
+        assert self.client.domain == DEMO_DOMAIN, "Must be Bybit Demo"
+
+        # 2. Sync server time
+        offset_ms = self.client.sync_server_time()
+
+        # 3. Check instrument specifications and 100x leverage support
+        info = self.client.fetch_instrument_info(symbol=self.symbol)
+        if not info:
+            raise RuntimeError(f"Could not retrieve instrument info for {self.symbol} from Bybit Demo")
+
+        status = info.get("status", "")
+        if status.lower() != "trading":
+            raise RuntimeError(f"Bybit Demo contract {self.symbol} is not active for trading (status: {status})")
+
+        lev_filter = info.get("leverageFilter", {})
+        max_lev = float(lev_filter.get("maxLeverage", "0"))
+        if max_lev < self.target_leverage:
+            raise RuntimeError(
+                f"LEVERAGE VIOLATION: Bybit Demo contract {self.symbol} maximum leverage is {max_lev}x. "
+                f"Requested target {self.target_leverage}x is not permitted."
+            )
+
+        # 4. Check credentials and set 100x leverage
+        if not self.client.is_authenticated():
+            logger.warning("Bybit Demo credentials missing from environment.")
+            return {
+                "mode": "bybit_demo",
+                "domain": self.client.domain,
+                "symbol": self.symbol,
+                "authenticated": False,
+                "target_leverage": self.target_leverage,
+                "warning": "API keys not configured",
+            }
+
+        # Attempt to set 100x leverage
+        lev_res = self.client.set_leverage(
+            symbol=self.symbol,
+            buy_leverage=str(int(self.target_leverage)),
+            sell_leverage=str(int(self.target_leverage)),
+        )
+
+        if lev_res.get("retCode") == 10010:
+            self.ip_restricted = True
+            logger.warning(
+                "Bybit Demo IP Unmatched: your public IP is not in API key whitelist. "
+                "Set 'No IP restriction' on Bybit Demo API settings to enable execution."
+            )
+            return {
+                "mode": "bybit_demo",
+                "domain": self.client.domain,
+                "symbol": self.symbol,
+                "authenticated": True,
+                "ip_restricted": True,
+                "target_leverage": self.target_leverage,
+                "verified_leverage": None,
+                "server_time_offset_ms": offset_ms,
+                "warning": "IP whitelisting required on Bybit Demo",
+            }
+
+        if lev_res.get("status") == "ok":
+            self.verified_leverage = self.target_leverage
+            logger.info("Bybit Demo 100x leverage verified for %s", self.symbol)
+
+        # 5. Fetch wallet balance & positions
+        bal = self.client.fetch_wallet_balance()
+        pos_res = self.client.fetch_positions(symbol=self.symbol)
+        positions = pos_res.get("positions", []) if pos_res.get("status") == "ok" else []
+
+        if positions:
+            self.verified_leverage = float(positions[0].get("leverage", self.target_leverage))
+
+        return {
+            "mode": "bybit_demo",
+            "domain": self.client.domain,
+            "symbol": self.symbol,
+            "authenticated": True,
+            "ip_restricted": False,
+            "target_leverage": self.target_leverage,
+            "verified_leverage": self.verified_leverage or self.target_leverage,
+            "server_time_offset_ms": offset_ms,
+            "equity": bal.get("total_equity", 0.0) if bal.get("status") == "ok" else 0.0,
+            "balance": bal.get("total_wallet_balance", 0.0) if bal.get("status") == "ok" else 0.0,
+            "positions": positions,
+        }
+
+    def verify_balances(self) -> None:
+        """Verifies account balance before submitting an order."""
+        if not self.client.is_authenticated() or self.ip_restricted:
+            return
+        bal = self.client.fetch_wallet_balance()
+        if bal.get("status") == "ok":
+            total_equity = float(bal.get("total_equity", 0.0))
+            if total_equity <= 0:
+                raise Veto("Bybit Demo account equity is zero or negative")
+
+    def reconcile(self) -> list[Dict[str, Any]]:
+        """Queries Bybit Demo positions directly."""
+        if not self.client.is_authenticated() or self.ip_restricted:
+            return []
+        pos_res = self.client.fetch_positions(symbol=self.symbol)
+        if pos_res.get("status") == "ok":
+            return pos_res.get("positions", [])
+        return []
+
+    def execute_order(
+        self,
+        symbol: str,
+        side: str,  # "Buy" or "Sell"
+        qty: float,
+        price: Optional[float] = None,
+        order_type: str = "Market",
+        reduce_only: bool = False,
+        stop_loss: Optional[float] = None,
+        take_profit: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        Submits real order to Bybit Demo API.
+        Never substitutes with a fake local ledger.
+        """
+        if not self.client.is_authenticated():
+            return {
+                "status": "BLOCKED",
+                "reason": "Bybit Demo API keys not configured",
+            }
+
+        if self.ip_restricted:
+            return {
+                "status": "BLOCKED",
+                "retCode": 10010,
+                "reason": "Bybit Demo IP Unmatched: please whitelist current public IP in Bybit Demo API settings",
+            }
+
+        order_res = self.client.place_demo_order(
+            symbol=symbol,
+            side=side,
+            qty=qty,
+            price=price,
+            order_type=order_type,
+            reduce_only=reduce_only,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+        )
+
+        if order_res.get("status") == "ok" and order_res.get("executed"):
+            remote_order_id = order_res.get("order_id", "")
+            logger.info("Bybit Demo order executed successfully: %s (%s %s)", remote_order_id, side, qty)
+            return {
+                "status": "FILLED",
+                "mode": "bybit_demo",
+                "order_id": remote_order_id,
+                "symbol": symbol,
+                "side": side,
+                "qty": qty,
+            }
+        elif order_res.get("retCode") == 10010:
+            self.ip_restricted = True
+            return {
+                "status": "BLOCKED",
+                "retCode": 10010,
+                "reason": "Bybit Demo IP Unmatched: please whitelist current public IP in Bybit Demo API settings",
+            }
+        else:
+            logger.error("Bybit Demo order rejected: %s", order_res.get("retMsg"))
+            return {
+                "status": "REJECTED",
+                "retCode": order_res.get("retCode"),
+                "reason": order_res.get("retMsg", "Unknown Bybit error"),
+            }

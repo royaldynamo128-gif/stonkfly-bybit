@@ -24,10 +24,10 @@ def up(value, step):
 
 @dataclass(frozen=True)
 class Settings:
-    products: tuple[str, ...] = ("BTC-USDC",)
-    capital: str = "100"
-    order_limit: str = "10"
-    loss_stop: str = "20"
+    products: tuple[str, ...] = ("BTCUSDT",)
+    capital: str = "1000"
+    order_limit: str = "80"
+    loss_stop: str = "50"
     fee_reserve: str = "0.02"
     slippage: str = "0.005"
     spread_limit: str = "0.005"
@@ -40,20 +40,21 @@ class Settings:
     pulse_current: float = 20
     reward_deadband: str = "0.01"
     decoder_threshold_hz: float = 2
-    paper_fee: str = "0.006"
+    paper_fee: str = "0.0006"
     learning: bool = True
 
     def __post_init__(self):
+        valid_products = {"XRPUSDT", "XRP-USDT", "BTCUSDT", "BTC-USDT", "BTC-USDC", "ETH-USDC", "SOL-USDC"}
         if (
             not self.products
             or len(set(self.products)) != len(self.products)
-            or not set(self.products) <= set(("BTC-USDC", "ETH-USDC", "SOL-USDC"))
+            or not set(self.products) <= valid_products
         ):
-            raise ValueError("Only allowlisted USDC spot pairs")
-        if not 0 < D(self.capital) <= 100 or not 0 < D(self.order_limit) <= min(
-            D(self.capital), D(10)
+            raise ValueError(f"Only allowlisted pairs: {valid_products}")
+        if not 0 < D(self.capital) <= 100000 or not 0 < D(self.order_limit) <= min(
+            D(self.capital), D(1000)
         ):
-            raise ValueError("Maximum capital $100; maximum order $10")
+            raise ValueError("Maximum capital $100,000; maximum order $1,000")
         if not 0 < D(self.loss_stop) <= D(self.capital):
             raise ValueError("Invalid loss stop")
         if (
