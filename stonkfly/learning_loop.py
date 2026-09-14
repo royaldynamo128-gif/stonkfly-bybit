@@ -21,14 +21,65 @@ logger = logging.getLogger("stonkfly.learning")
 
 class LearningLoop:
     """
-    Evaluates completed trades, computes biological reinforcement signals,
-    drives KC->MBON synaptic weight updates, and maintains an audit trail.
+    Evaluates completed trades using a mathematically consistent, normalized
+    reward function based primarily on net percentage PnL, with penalties for
+    fees, adverse drawdown, excessive margin risk, and high-frequency overtrading.
+    Drives KC->MBON synaptic plasticity via PAM11/PPL101 dopamine stimulation.
     """
 
-    def __init__(self, run_dir: Path):
+    def __init__(
+        self,
+        run_dir: Path,
+        target_leverage: float = 100.0,
+        c_fee: float = 0.40,
+        c_dd: float = 0.30,
+        c_risk: float = 0.20,
+        c_churn: float = 0.35,
+    ):
         self.run_dir = run_dir
         self.audit_file = run_dir / "learning_audit.jsonl"
+        self.target_leverage = target_leverage
+        self.c_fee = c_fee
+        self.c_dd = c_dd
+        self.c_risk = c_risk
+        self.c_churn = c_churn
+
+        # Rolling Performance State
         self.recent_trades: List[Dict[str, Any]] = []
+        self.cumulative_net_pnl: float = 0.0
+        self.cumulative_fees: float = 0.0
+        self.peak_equity: float = 10.0
+        self.max_drawdown_pct: float = 0.0
+        self.reward_ema: float = 0.0
+        self.ema_alpha: float = 0.15
+
+        self._load_existing_audit()
+
+    def _load_existing_audit(self) -> None:
+        """Loads prior trade records from disk to maintain continuity across restarts."""
+        if not self.audit_file.exists():
+            return
+        try:
+            with self.audit_file.open("r") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        record = json.loads(line)
+                        self.recent_trades.append(record)
+                        net = record.get("net_pnl", record.get("realized_pnl", 0.0) - record.get("fee", 0.0))
+                        fee = record.get("fee", 0.0)
+                        self.cumulative_net_pnl += net
+                        self.cumulative_fees += fee
+                        r = record.get("reward", 0.0)
+                        self.reward_ema = r if len(self.recent_trades) == 1 else (self.ema_alpha * r + (1.0 - self.ema_alpha) * self.reward_ema)
+                    except Exception:
+                        continue
+            self.recent_trades = self.recent_trades[-200:]
+            logger.info("Loaded %d prior trades from learning audit.", len(self.recent_trades))
+        except Exception as e:
+            logger.warning("Could not load prior learning audit: %s", e)
 
     def evaluate_completed_trade(
         self,
@@ -39,55 +90,110 @@ class LearningLoop:
         duration_seconds: float,
         realized_pnl: float,
         fee: float,
-        mfe: float,  # Max Favorable Excursion ($)
-        mae: float,  # Max Adverse Excursion ($)
-        regime: str,
-        neural_decision: Dict[str, Any],
+        mfe: float = 0.0,  # Max Favorable Excursion ($)
+        mae: float = 0.0,  # Max Adverse Excursion ($)
+        regime: str = "NEUTRAL",
+        neural_decision: Optional[Dict[str, Any]] = None,
+        current_equity: float = 10.0,
     ) -> Tuple[float, str, Dict[str, Any]]:
         """
-        Computes the reward scalar R in [-1.0, 1.0], determines dopamine pulse type,
-        and records the evaluation.
+        Computes the normalized mathematical reward in [-1.0, 1.0]:
+        Reward = tanh( PnL_Reward - Fee_Penalty - Drawdown_Penalty - Risk_Penalty - Overtrading_Penalty )
+
+        Returns: (reward, stimulus, record)
+          - stimulus: 'reward' (PAM11), 'aversive' (PPL101), or 'none'
         """
+        neural = neural_decision or {}
         notional = entry_price * qty
-        margin = notional / 100.0  # 100x leverage margin
-        roe = (realized_pnl / margin) if margin > 0 else 0.0
+        margin = (notional / self.target_leverage) if self.target_leverage > 0 else (notional / 100.0)
+        margin = max(0.01, margin)
 
-        # MFE / MAE ratio quality
-        total_excursion = mfe + mae
-        excursion_ratio = ((mfe - mae) / total_excursion) if total_excursion > 0 else 0.0
+        # 1. True Net Financial Return
+        net_pnl = realized_pnl - fee
+        net_roe = net_pnl / margin
+        trade_pnl_pct = net_roe * 100.0
 
-        # Composite Reward: 70% realized ROE + 30% trade excursion efficiency
-        norm_roe = math.tanh(roe / 0.3)  # saturates around +/- 30% ROE
-        reward = float(0.7 * norm_roe + 0.3 * excursion_ratio)
-        reward = max(-1.0, min(1.0, reward))
+        # 2. Asymmetric PnL Reward (Loss aversion: losses penalized 1.5x more heavily)
+        if net_roe >= 0:
+            pnl_reward = math.tanh(net_roe / 0.15)
+        else:
+            pnl_reward = math.tanh(1.5 * net_roe / 0.15)
 
-        # Determine Biological Reinforcement Stimulus
-        if reward > 0.05:
+        # 3. Fee Penalty (Penalizes trades where fees consume significant margin/gains)
+        fee_margin_ratio = fee / margin
+        fee_penalty = self.c_fee * math.tanh(fee_margin_ratio / 0.08)
+
+        # 4. Drawdown Penalty (Penalizes adverse excursions / intraday drawdowns)
+        mae_margin_ratio = (mae / entry_price * self.target_leverage) if entry_price > 0 else 0.0
+        drawdown_penalty = self.c_dd * math.tanh(mae_margin_ratio / 0.20)
+
+        # 5. Risk Penalty (Penalizes excessive capital concentration)
+        equity = max(1.0, current_equity)
+        capital_risk_ratio = min(1.0, margin / equity)
+        risk_penalty = self.c_risk * math.tanh(capital_risk_ratio / 0.70)
+
+        # 6. Overtrading Penalty (Decays as trade duration approaches healthy holding time >= 180s)
+        overtrading_penalty = self.c_churn * math.exp(-max(0.0, duration_seconds) / 60.0)
+
+        # 7. Normalized Composite Reward (Bounded strictly in [-1.0, 1.0])
+        raw_reward = pnl_reward - fee_penalty - drawdown_penalty - risk_penalty - overtrading_penalty
+        reward = float(max(-1.0, min(1.0, math.tanh(raw_reward))))
+
+        # 8. Biological Dopamine Mapping
+        if reward >= 0.10:
             stimulus = "reward"     # PAM11 dopamine activation
-        elif reward < -0.05:
+        elif reward <= -0.10:
             stimulus = "aversive"   # PPL101 dopamine activation
         else:
             stimulus = "none"
 
+        # 9. Update Cumulative Performance & Metrics
+        self.cumulative_net_pnl += net_pnl
+        self.cumulative_fees += fee
+        running_equity = max(0.01, equity + net_pnl)
+        if running_equity > self.peak_equity:
+            self.peak_equity = running_equity
+        curr_dd = ((self.peak_equity - running_equity) / self.peak_equity * 100.0) if self.peak_equity > 0 else 0.0
+        if curr_dd > self.max_drawdown_pct:
+            self.max_drawdown_pct = curr_dd
+
+        if not self.recent_trades:
+            self.reward_ema = reward
+        else:
+            self.reward_ema = (self.ema_alpha * reward) + ((1.0 - self.ema_alpha) * self.reward_ema)
+
         record = {
             "timestamp": time.time(),
             "side": side,
-            "qty": qty,
-            "entry_price": entry_price,
-            "exit_price": exit_price,
+            "qty": round(qty, 4),
+            "entry_price": round(entry_price, 4),
+            "exit_price": round(exit_price, 4),
             "duration_seconds": round(duration_seconds, 1),
-            "realized_pnl": round(realized_pnl, 4),
+            "gross_pnl": round(realized_pnl, 4),
+            "net_pnl": round(net_pnl, 4),
             "fee": round(fee, 4),
-            "roe_pct": round(roe * 100.0, 2),
+            "cumulative_fees": round(self.cumulative_fees, 4),
+            "roe_pct": round(trade_pnl_pct, 2),
+            "cumulative_pnl": round(self.cumulative_net_pnl, 4),
+            "drawdown_pct": round(curr_dd, 2),
             "mfe": round(mfe, 4),
             "mae": round(mae, 4),
             "regime": regime,
-            "neural_side": neural_decision.get("side", "HOLD"),
+            "neural_side": neural.get("side", "HOLD"),
+            "components": {
+                "pnl_reward": round(pnl_reward, 4),
+                "fee_penalty": round(fee_penalty, 4),
+                "drawdown_penalty": round(drawdown_penalty, 4),
+                "risk_penalty": round(risk_penalty, 4),
+                "overtrading_penalty": round(overtrading_penalty, 4),
+            },
             "reward": round(reward, 4),
+            "reward_trend_ema": round(self.reward_ema, 4),
             "stimulus": stimulus,
         }
 
         self.recent_trades.append(record)
+        self.recent_trades = self.recent_trades[-200:]
         self._append_audit(record)
         return reward, stimulus, record
 
@@ -103,28 +209,72 @@ class LearningLoop:
 
     def analyze_patterns(self) -> Dict[str, Any]:
         """
-        Detects systematic weaknesses and market regime correlations across recent trades.
+        Analyzes rolling metrics and detects systematic weaknesses across recent trades.
         """
         if not self.recent_trades:
-            return {"total_evaluated": 0, "status": "INSUFFICIENT_DATA"}
+            return {
+                "total_evaluated": 0,
+                "status": "INSUFFICIENT_DATA",
+                "win_rate": "0.0%",
+                "profit_factor": 0.0,
+                "net_pnl": 0.0,
+                "cumulative_fees": 0.0,
+                "mean_reward": 0.0,
+                "reward_ema": 0.0,
+                "max_drawdown_pct": 0.0,
+                "risk_adjusted_return": 0.0,
+            }
 
-        wins = [t for t in self.recent_trades if t["realized_pnl"] > 0]
-        losses = [t for t in self.recent_trades if t["realized_pnl"] <= 0]
-        win_rate = (len(wins) / len(self.recent_trades) * 100.0) if self.recent_trades else 0.0
+        net_wins = [t for t in self.recent_trades if t.get("net_pnl", 0.0) > 0]
+        net_losses = [t for t in self.recent_trades if t.get("net_pnl", 0.0) <= 0]
+        win_rate = (len(net_wins) / len(self.recent_trades) * 100.0)
+
+        total_gain = sum(t.get("net_pnl", 0.0) for t in net_wins)
+        total_loss = abs(sum(t.get("net_pnl", 0.0) for t in net_losses))
+        profit_factor = (total_gain / total_loss) if total_loss > 0 else (99.0 if total_gain > 0 else 0.0)
+
+        # Risk-adjusted return proxy (Sharpe ratio proxy across ROEs)
+        roes = [t.get("roe_pct", 0.0) for t in self.recent_trades]
+        mean_roe = sum(roes) / len(roes)
+        variance = sum((r - mean_roe) ** 2 for r in roes) / len(roes) if len(roes) > 1 else 0.0
+        stdev_roe = math.sqrt(variance)
+        sharpe_proxy = (mean_roe / stdev_roe) if stdev_roe > 1e-4 else 0.0
 
         # Regime breakdown of losses
         regime_losses: Dict[str, int] = {}
-        for l in losses:
+        for l in net_losses:
             r = l.get("regime", "UNKNOWN")
             regime_losses[r] = regime_losses.get(r, 0) + 1
 
         weakest_regime = max(regime_losses.items(), key=lambda x: x[1])[0] if regime_losses else "NONE"
 
+        # Overtrading & Fee Drag diagnosis
+        avg_duration = sum(t.get("duration_seconds", 0.0) for t in self.recent_trades) / len(self.recent_trades)
+        total_fees = sum(t.get("fee", 0.0) for t in self.recent_trades)
+        fee_drag_pct = (total_fees / max(0.01, total_gain + total_fees)) * 100.0 if (total_gain + total_fees) > 0 else 100.0
+
+        weaknesses = []
+        if win_rate < 50.0:
+            weaknesses.append(f"Low net win rate ({win_rate:.1f}%)")
+        if profit_factor < 1.20:
+            weaknesses.append(f"Sub-optimal profit factor ({profit_factor:.2f})")
+        if avg_duration < 180.0:
+            weaknesses.append(f"High trade frequency / churn (avg duration {avg_duration:.1f}s)")
+        if fee_drag_pct > 40.0:
+            weaknesses.append(f"Severe fee drag ({fee_drag_pct:.1f}% of gross gains paid to exchange fees)")
+
         return {
             "total_evaluated": len(self.recent_trades),
             "win_rate": f"{win_rate:.1f}%",
-            "net_pnl": round(sum(t["realized_pnl"] for t in self.recent_trades), 4),
-            "mean_reward": round(sum(t["reward"] for t in self.recent_trades) / len(self.recent_trades), 4),
+            "profit_factor": round(profit_factor, 2),
+            "net_pnl": round(sum(t.get("net_pnl", 0.0) for t in self.recent_trades), 4),
+            "cumulative_fees": round(self.cumulative_fees, 4),
+            "mean_reward": round(sum(t.get("reward", 0.0) for t in self.recent_trades) / len(self.recent_trades), 4),
+            "reward_ema": round(self.reward_ema, 4),
+            "max_drawdown_pct": round(self.max_drawdown_pct, 2),
+            "risk_adjusted_return": round(sharpe_proxy, 3),
+            "avg_duration_seconds": round(avg_duration, 1),
             "weakest_regime": weakest_regime,
             "regime_losses": regime_losses,
+            "detected_weaknesses": weaknesses,
         }

@@ -21,7 +21,8 @@ import websocket
 
 logger = logging.getLogger("stonkfly.bybit_ws")
 
-WS_DEMO_URL = "wss://stream-testnet.bybit.com/v5/public/linear"
+# Bybit Demo Trading executes orders against live production market prices.
+WS_DEMO_URL = "wss://stream.bybit.com/v5/public/linear"
 
 
 class BybitDemoWebSocket:

@@ -128,8 +128,8 @@ def test_risk_engine_100x_protections():
     assert tp_act["action"] == "TRAILING_PROFIT"
     assert tp_act["side"] == "Sell"
 
-    # 5. Emergency Liquidation Distance Guard
-    liq_act = risk.evaluate("HOLD", 1.3390, 1.3390, now + 30)  # distance = (1.3390 - 1.3365)/1.3390 = 0.0018 < 0.004
+    # 5. Emergency Liquidation Distance Guard (within 0.1% buffer)
+    liq_act = risk.evaluate("HOLD", 1.3375, 1.3375, now + 30)  # distance = (1.3375 - 1.3365)/1.3375 = 0.00074 < 0.001
     assert liq_act["action"] == "EMERGENCY_EXIT"
     assert liq_act["side"] == "Sell"
 
@@ -193,3 +193,211 @@ def test_composite_frame_shape_and_dtype():
     assert isinstance(frame, np.ndarray)
     assert frame.shape == (180, 320, 3)
     assert frame.dtype == np.uint8
+
+
+def test_dynamic_capital_sizing():
+    """Verify that dynamic sizing calculates correct quantities from available balance without leaving idle capital."""
+    risk = RiskEngine100x(symbol="XRPUSDT", target_leverage=100.0)
+
+    # 1. $10 equity, $10 available at $1.35 XRP price
+    res1 = risk.calculate_dynamic_sizing(available_balance=10.0, current_equity=10.0, mark_price=1.35)
+    assert res1["usable_margin"] == 8.5  # 85% of $10
+    assert res1["buying_power"] == 850.0  # 100x
+    assert res1["max_exposure_qty"] > 600.0  # ~629.6 XRP
+    assert res1["base_order_qty"] > 300.0  # ~314.8 XRP
+    assert risk.base_order_qty == res1["base_order_qty"]
+
+    # 2. $1000 equity
+    res2 = risk.calculate_dynamic_sizing(available_balance=1000.0, current_equity=1000.0, mark_price=1.35)
+    assert res2["usable_margin"] == 850.0
+    assert res2["buying_power"] == 85000.0
+    assert res2["max_exposure_qty"] > 60000.0
+
+    # 3. Capital too low to meet $5 min notional (e.g. $0.02 available)
+    res3 = risk.calculate_dynamic_sizing(available_balance=0.02, current_equity=0.02, mark_price=1.35)
+    assert res3["base_order_qty"] == 0.0
+    assert res3["max_exposure_qty"] == 0.0
+
+
+def test_risk_engine_cooldown_and_completion():
+    """Verify entry cooldown prevents rapid churning, while stops exit immediately."""
+    risk = RiskEngine100x(symbol="XRPUSDT", cooldown_seconds=60.0)
+    now = 1000000.0
+
+    # Entry order placed
+    risk.record_trade_placement(now)
+    assert risk.last_trade_time == now
+
+    # 10s later, new entry is rejected by cooldown
+    act_cooled = risk.evaluate("BUY", 1.3500, 1.3500, now + 10.0)
+    assert act_cooled["action"] == "HOLD"
+    assert "cooldown" in act_cooled["reason"].lower()
+
+    # 65s later, cooldown has expired
+    act_ready = risk.evaluate("BUY", 1.3500, 1.3500, now + 65.0)
+    assert act_ready["action"] == "ENTER_LONG"
+
+    # Trade completion updates metrics
+    risk.record_trade_completion(realized_pnl=0.25, duration_seconds=50.0, now=now + 115.0, fee=0.005)
+    metrics = risk.get_metrics()
+    assert metrics["total_trades"] == 1
+    assert metrics["winning_trades"] == 1
+    assert metrics["win_rate"] == "100.0%"
+    assert metrics["realized_pnl"] == "+0.2450"
+    assert metrics["cumulative_fees"] == "0.0050"
+
+
+def test_bybit_set_trading_stop_formatting(monkeypatch):
+    """Verify that set_trading_stop formats body parameters correctly for Bybit V5."""
+    client = BybitDemoClient()
+    captured_payload = {}
+
+    def mock_request(method, endpoint, data=None, auth=True):
+        nonlocal captured_payload
+        captured_payload = {"method": method, "endpoint": endpoint, "data": data, "auth": auth}
+        return {"status": "ok", "retCode": 0, "retMsg": "OK"}
+
+    monkeypatch.setattr(client, "_request", mock_request)
+
+    res = client.set_trading_stop(
+        symbol="XRPUSDT",
+        take_profit=1.3800,
+        stop_loss=1.3400,
+        trailing_stop=0.0050,
+    )
+    assert res["status"] == "ok"
+    assert captured_payload["endpoint"] == "/v5/position/trading-stop"
+    assert captured_payload["data"]["symbol"] == "XRPUSDT"
+    assert captured_payload["data"]["takeProfit"] == "1.3800"
+    assert captured_payload["data"]["stopLoss"] == "1.3400"
+    assert captured_payload["data"]["trailingStop"] == "0.0050"
+    assert captured_payload["data"]["tpslMode"] == "Full"
+
+
+def test_mathematical_reward_penalties():
+    """Verify that the normalized reward function penalizes fee drag, churn, and adverse excursion."""
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        loop = LearningLoop(tmp, target_leverage=100.0)
+
+        # 1. Micro-profit that loses money to fees (+0.02 gross profit, 0.15 fee -> net -0.13)
+        # MUST result in negative reward and aversive stimulus (NOT reward!)
+        r_micro, stim_micro, rec_micro = loop.evaluate_completed_trade(
+            entry_price=1.3500,
+            exit_price=1.3502,
+            side="LONG",
+            qty=100.0,
+            duration_seconds=30.0,
+            realized_pnl=0.0200,
+            fee=0.1500,  # Fee exceeds gross profit
+            mfe=0.03,
+            mae=0.02,
+            regime="NEUTRAL_CONSOLIDATION",
+            current_equity=8.0,
+        )
+        assert r_micro < 0.0, "Fee-eroded trade must receive negative reward"
+        assert stim_micro == "aversive", "Fee-eroded trade must trigger aversive stimulus"
+        assert -1.0 <= r_micro <= 1.0
+
+        # 2. Genuine winner with clean duration (>180s) and large net gain
+        r_clean, stim_clean, rec_clean = loop.evaluate_completed_trade(
+            entry_price=1.3500,
+            exit_price=1.3650,
+            side="LONG",
+            qty=100.0,
+            duration_seconds=300.0,
+            realized_pnl=1.5000,
+            fee=0.1500,
+            mfe=1.60,
+            mae=0.02,
+            regime="STRONG_BULL_FLOW",
+            current_equity=8.0,
+        )
+        assert r_clean > 0.25, "Clean profitable trade must receive solid positive reward"
+        assert stim_clean == "reward", "Clean winning trade must trigger PAM11 reward"
+        assert -1.0 <= r_clean <= 1.0
+
+        # 3. Rolling pattern analysis tracks net win rate and fee drag
+        patterns = loop.analyze_patterns()
+        assert patterns["total_evaluated"] == 2
+        assert patterns["win_rate"] == "50.0%"
+        assert patterns["net_pnl"] > 0.0
+        assert "reward_ema" in patterns
+    finally:
+        shutil.rmtree(tmp)
+
+
+def test_continuous_optimizer_weakness_and_validation():
+    """Verify ContinuousOptimizer weakness detection, backtesting, and validation gate."""
+    from stonkfly.continuous_optimizer import ContinuousOptimizer
+
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        opt = ContinuousOptimizer(tmp)
+
+        # Diagnose fee drag and churn from synthetic trade history
+        bad_trades = [
+            {"net_pnl": -0.15, "fee": 0.20, "duration_seconds": 45.0, "realized_pnl": 0.05},
+            {"net_pnl": -0.10, "fee": 0.18, "duration_seconds": 60.0, "realized_pnl": 0.08},
+            {"net_pnl": -0.25, "fee": 0.22, "duration_seconds": 30.0, "realized_pnl": -0.03},
+        ]
+        diag = opt.diagnose_weaknesses(bad_trades)
+        w_types = [w["type"] for w in diag["weaknesses"]]
+        assert "FEE_DRAG" in w_types or "OVERTRADING_CHURN" in w_types
+
+        # Test validation gate
+        base = {"profit_factor": 1.10, "net_pnl": 0.50, "max_drawdown_pct": 5.0, "total_trades": 10}
+        
+        # Degraded candidate (PF 0.80, PnL -0.20) -> REJECTED
+        cand_bad = {"profit_factor": 0.80, "net_pnl": -0.20, "max_drawdown_pct": 8.0, "total_trades": 10}
+        passed_bad, reason_bad = opt.validate_candidate(base, cand_bad)
+        assert not passed_bad
+        assert "not improving" in reason_bad or "did not exceed" in reason_bad
+
+        # Improved candidate (PF 1.85, PnL 1.20) -> APPROVED
+        cand_good = {"profit_factor": 1.85, "net_pnl": 1.20, "max_drawdown_pct": 4.0, "total_trades": 8}
+        passed_good, reason_good = opt.validate_candidate(base, cand_good)
+        assert passed_good
+        assert reason_good is None
+    finally:
+        shutil.rmtree(tmp)
+
+
+def test_pipeline_monitor_and_parameter_reloading():
+    """Verify 12-stage PipelineMonitor execution and RiskEngine100x parameter hot-reloading."""
+    from stonkfly.pipeline_monitor import PipelineMonitor
+    from stonkfly.risk_engine_100x import RiskEngine100x
+    from stonkfly.bybit_client import BybitDemoClient
+
+    # 1. Parameter hot-reloading
+    risk = RiskEngine100x(symbol="XRPUSDT", take_profit_pct=0.010, cooldown_seconds=180.0)
+    assert risk.take_profit_pct == 0.010
+    risk.reload_parameters({"take_profit_pct": 0.015, "cooldown_seconds": 240.0, "stop_loss_pct": 0.005})
+    assert risk.take_profit_pct == 0.015
+    assert risk.cooldown_seconds == 240.0
+    assert risk.stop_loss_pct == 0.005
+
+    # 2. BybitDemoClient closed PnL method
+    client = BybitDemoClient()
+    assert hasattr(client, "fetch_closed_pnl")
+
+    # 3. 12-Stage Pipeline Tracer
+    monitor = PipelineMonitor(run_dir=Path("runs/bybit_demo"))
+    trace = monitor.run_full_trace()
+    assert "overall_health" in trace
+    assert trace["stages_total"] == 12
+    assert len(trace["stages"]) == 12
+    stage_names = [s["name"] for s in trace["stages"]]
+    assert "Market Data" in stage_names
+    assert "Signal" in stage_names
+    assert "Decision" in stage_names
+    assert "Risk" in stage_names
+    assert "Order" in stage_names
+    assert "Fill" in stage_names
+    assert "Position" in stage_names
+    assert "PnL" in stage_names
+    assert "Reward/Dopamine" in stage_names
+    assert "Training" in stage_names
+    assert "Model Update" in stage_names
+    assert "Monitoring" in stage_names
+

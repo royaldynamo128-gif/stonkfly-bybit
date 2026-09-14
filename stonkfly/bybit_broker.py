@@ -190,6 +190,21 @@ class BybitDemoBroker:
             return pos_res.get("positions", [])
         return []
 
+    def get_wallet_state(self) -> Dict[str, Any]:
+        """Fetches fresh wallet balance from Bybit Demo."""
+        if not self.client.is_authenticated() or self.ip_restricted:
+            return {
+                "total_equity": 0.0,
+                "total_wallet_balance": 0.0,
+                "total_available_balance": 0.0,
+                "total_margin_balance": 0.0,
+            }
+        bal = self.client.fetch_wallet_balance()
+        if bal.get("status") == "ok":
+            self.last_balance = bal
+            return bal
+        return getattr(self, "last_balance", {})
+
     def execute_order(
         self,
         symbol: str,
@@ -204,6 +219,7 @@ class BybitDemoBroker:
         """
         Submits real order to Bybit Demo API.
         Never substitutes with a fake local ledger.
+        Sets position TP/SL post-fill to avoid quote slippage rejections.
         """
         if not self.client.is_authenticated():
             return {
@@ -226,13 +242,30 @@ class BybitDemoBroker:
             price=price,
             order_type=order_type,
             reduce_only=reduce_only,
-            stop_loss=stop_loss,
-            take_profit=take_profit,
+            stop_loss=None,
+            take_profit=None,
         )
 
         if order_res.get("status") == "ok" and order_res.get("executed"):
             remote_order_id = order_res.get("order_id", "")
             logger.info("Bybit Demo order executed successfully: %s (%s %s)", remote_order_id, side, qty)
+
+            # Post-fill: Configure position bracket (SL/TP) via /v5/position/trading-stop if specified and not reduce_only
+            if (stop_loss is not None or take_profit is not None) and not reduce_only:
+                try:
+                    time.sleep(0.1)
+                    stop_res = self.client.set_trading_stop(
+                        symbol=symbol,
+                        take_profit=take_profit,
+                        stop_loss=stop_loss,
+                    )
+                    if stop_res.get("status") == "ok":
+                        logger.info("Bybit Demo trading stop configured: SL=%s, TP=%s", stop_loss, take_profit)
+                    else:
+                        logger.warning("Bybit Demo set_trading_stop note: %s", stop_res.get("retMsg"))
+                except Exception as e:
+                    logger.warning("Failed to attach trading stop post-fill: %s", e)
+
             return {
                 "status": "FILLED",
                 "mode": "bybit_demo",

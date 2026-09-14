@@ -33,11 +33,11 @@ class RiskEngine100x:
         max_exposure_qty: float = 50.0,
         base_order_qty: float = 10.0,
         stop_loss_pct: float = 0.004,        # 0.4% price move = 40% margin risk
-        take_profit_pct: float = 0.008,      # 0.8% price move = 80% margin gain
-        trailing_activation_pct: float = 0.004, # Activate trailing stop at +0.4% gain
+        take_profit_pct: float = 0.010,      # 1.0% price move = 100% margin gain (>9:1 profit-to-fee ratio)
+        trailing_activation_pct: float = 0.005, # Activate trailing stop at +0.5% gain
         trailing_distance_pct: float = 0.002,   # Trail peak by 0.2%
-        liq_distance_buffer: float = 0.004,     # Emergency exit if within 0.4% of liq price
-        cooldown_seconds: float = 60.0,         # Minimum 60s between standard entries
+        liq_distance_buffer: float = 0.001,     # Emergency exit if within 0.1% of liq price (catastrophic safeguard)
+        cooldown_seconds: float = 180.0,        # Minimum 180s (3m) between standard entries to stop churn
         loss_streak_threshold: int = 3,         # 3 losses trigger extended cooldown
         loss_streak_cooldown_seconds: float = 900.0, # 15 minutes
     ):
@@ -53,6 +53,13 @@ class RiskEngine100x:
         self.cooldown_seconds = cooldown_seconds
         self.loss_streak_threshold = loss_streak_threshold
         self.loss_streak_cooldown_seconds = loss_streak_cooldown_seconds
+
+        # Capital Allocation & Exchange Constraints
+        self.allocation_fraction: float = 0.85  # Usable fraction of available balance (15% safety buffer)
+        self.min_order_qty: float = 0.1         # Bybit XRPUSDT min order qty
+        self.qty_step: float = 0.1              # Bybit XRPUSDT qty step precision
+        self.min_notional: float = 5.0          # Bybit min order notional (5 USDT)
+        self.cumulative_fees: float = 0.0       # Track exchange fees
 
         # Position State
         self.side: str = "FLAT"  # "LONG", "SHORT", "FLAT"
@@ -73,6 +80,81 @@ class RiskEngine100x:
         self.peak_equity: float = 1000.0
         self.max_drawdown_pct: float = 0.0
 
+    def reload_parameters(self, params: Dict[str, Any]) -> None:
+        """Dynamically reloads approved parameters deployed by the continuous optimizer."""
+        if not params:
+            return
+        if "stop_loss_pct" in params and params["stop_loss_pct"] > 0:
+            self.stop_loss_pct = float(params["stop_loss_pct"])
+        if "take_profit_pct" in params and params["take_profit_pct"] > 0:
+            self.take_profit_pct = float(params["take_profit_pct"])
+        if "trailing_activation_pct" in params and params["trailing_activation_pct"] > 0:
+            self.trailing_activation_pct = float(params["trailing_activation_pct"])
+        if "trailing_distance_pct" in params and params["trailing_distance_pct"] > 0:
+            self.trailing_distance_pct = float(params["trailing_distance_pct"])
+        if "cooldown_seconds" in params and params["cooldown_seconds"] > 0:
+            self.cooldown_seconds = float(params["cooldown_seconds"])
+        logger.info(
+            "RiskEngine100x reloaded parameters: TP=%.2f%%, SL=%.2f%%, TrailAct=%.2f%%, Cooldown=%.0fs",
+            self.take_profit_pct * 100,
+            self.stop_loss_pct * 100,
+            self.trailing_activation_pct * 100,
+            self.cooldown_seconds,
+        )
+
+    def calculate_dynamic_sizing(
+        self,
+        available_balance: float,
+        current_equity: float,
+        mark_price: float,
+        leverage: Optional[float] = None,
+    ) -> Dict[str, float]:
+        """
+        Calculates optimal order size based on live available Bybit Demo balance.
+        Uses up to allocation_fraction (default 85%) of available balance at configured leverage.
+        Leaves 15% safety buffer for price movements, spread, maintenance margin, and fees.
+        """
+        lev = leverage or self.target_leverage
+        price = mark_price if mark_price > 0 else 1.35
+        
+        # Determine usable margin
+        usable_margin = max(0.0, float(available_balance) * self.allocation_fraction)
+        total_buying_power = usable_margin * lev
+        
+        # Max exposure in XRP
+        raw_max_qty = total_buying_power / price
+        max_exposure = max(0.0, (int(raw_max_qty / self.qty_step) * self.qty_step))
+        
+        # Base order size: ~50% of max exposure for initial entry (allows 1 scale-in or reversal)
+        raw_base_qty = max_exposure * 0.5
+        base_qty = max(0.0, (int(raw_base_qty / self.qty_step) * self.qty_step))
+        
+        # Enforce exchange constraints
+        if base_qty < self.min_order_qty or (base_qty * price) < self.min_notional:
+            # Check if max_exposure can meet min notional
+            if max_exposure >= self.min_order_qty and (max_exposure * price) >= self.min_notional:
+                base_qty = max_exposure
+            else:
+                base_qty = 0.0
+                max_exposure = 0.0
+                
+        # Update engine sizing limits
+        self.max_exposure_qty = round(max_exposure, 1)
+        self.base_order_qty = round(base_qty, 1)
+            
+        deployed_margin = (self.size * price / lev) if self.size > 0 else 0.0
+        denom_eq = max(0.01, float(current_equity)) if current_equity > 0 else max(0.01, float(available_balance))
+        util_pct = (deployed_margin / denom_eq) * 100.0
+
+        return {
+            "usable_margin": round(usable_margin, 4),
+            "buying_power": round(total_buying_power, 4),
+            "base_order_qty": self.base_order_qty,
+            "max_exposure_qty": self.max_exposure_qty,
+            "capital_deployed_margin": round(deployed_margin, 4),
+            "capital_utilization_pct": round(util_pct, 2),
+        }
+
     def update_position_from_bybit(
         self,
         positions: list[Dict[str, Any]],
@@ -87,18 +169,28 @@ class RiskEngine100x:
             self.size = 0.0
             self.entry_price = 0.0
             self.liq_price = 0.0
+            self.highest_price = 0.0
+            self.lowest_price = 0.0
             return
 
+        old_side = self.side
         p_side = p_match.get("side", "").upper()
-        self.side = "LONG" if p_side == "BUY" else "SHORT" if p_side == "SELL" else "FLAT"
+        new_side = "LONG" if p_side == "BUY" else "SHORT" if p_side == "SELL" else "FLAT"
+        self.side = new_side
         self.size = float(p_match.get("size", 0.0))
         self.entry_price = float(p_match.get("avg_price", 0.0))
         self.liq_price = float(p_match.get("liq_price", 0.0))
         
+        # Reset price extremes if position newly established or reversed
+        if old_side != new_side or self.highest_price == 0.0:
+            self.highest_price = self.entry_price or mark_price
+            self.lowest_price = self.entry_price or mark_price
+            self.entry_time = time.time()
+
         # Update price extremes
-        if self.highest_price == 0.0 or mark_price > self.highest_price:
+        if mark_price > self.highest_price:
             self.highest_price = mark_price
-        if self.lowest_price == 0.0 or mark_price < self.lowest_price:
+        if mark_price < self.lowest_price and mark_price > 0:
             self.lowest_price = mark_price
 
     def evaluate(
@@ -227,13 +319,13 @@ class RiskEngine100x:
                     "reason": "Brain proposed BUY; entering Long",
                 }
             elif self.side == "SHORT":
-                # Reverse short to long
+                # Exit short cleanly to flat before establishing long (avoids double taker fee churn)
                 return {
-                    "action": "REVERSE_TO_LONG",
+                    "action": "EXIT_TO_FLAT",
                     "side": "Buy",
-                    "qty": self.size + self.base_order_qty,
-                    "reduce_only": False,
-                    "reason": "Brain proposed BUY; reversing Short to Long",
+                    "qty": self.size,
+                    "reduce_only": True,
+                    "reason": "Brain proposed BUY while SHORT; exiting to flat before new entry",
                 }
             elif self.side == "LONG":
                 # Add to long if exposure allows
@@ -261,13 +353,13 @@ class RiskEngine100x:
                     "reason": "Brain proposed SELL; entering Short",
                 }
             elif self.side == "LONG":
-                # Reverse long to short
+                # Exit long cleanly to flat before establishing short (avoids double taker fee churn)
                 return {
-                    "action": "REVERSE_TO_SHORT",
+                    "action": "EXIT_TO_FLAT",
                     "side": "Sell",
-                    "qty": self.size + self.base_order_qty,
-                    "reduce_only": False,
-                    "reason": "Brain proposed SELL; reversing Long to Short",
+                    "qty": self.size,
+                    "reduce_only": True,
+                    "reason": "Brain proposed SELL while LONG; exiting to flat before new entry",
                 }
             elif self.side == "SHORT":
                 # Add to short if exposure allows
@@ -293,24 +385,31 @@ class RiskEngine100x:
 
         return {"action": "HOLD", "reason": "Brain proposed HOLD"}
 
+    def record_trade_placement(self, now: float) -> None:
+        """Records an order placement timestamp to enforce entry cooldown."""
+        self.last_trade_time = now
+
     def record_trade_completion(
         self,
         realized_pnl: float,
         duration_seconds: float,
         now: float,
+        fee: float = 0.0,
     ) -> None:
-        """Updates win/loss streak and drawdown tracking."""
+        """Updates win/loss streak, fees, and net drawdown tracking."""
+        net_pnl = realized_pnl - fee
         self.total_trades += 1
-        self.total_realized_pnl += realized_pnl
+        self.total_realized_pnl += net_pnl
+        self.cumulative_fees += fee
         self.last_trade_time = now
 
-        if realized_pnl > 0:
+        if net_pnl > 0:
             self.winning_trades += 1
             self.consecutive_losses = 0
-            logger.info("Trade closed in PROFIT: +$%.4f (Duration: %.1fs)", realized_pnl, duration_seconds)
+            logger.info("Trade closed in NET PROFIT: +$%.4f (Gross: $%.4f, Fee: $%.4f, Duration: %.1fs)", net_pnl, realized_pnl, fee, duration_seconds)
         else:
             self.consecutive_losses += 1
-            logger.warning("Trade closed in LOSS: -$%.4f (Loss streak: %d)", abs(realized_pnl), self.consecutive_losses)
+            logger.warning("Trade closed in NET LOSS: -$%.4f (Gross: $%.4f, Fee: $%.4f, Loss streak: %d)", abs(net_pnl), realized_pnl, fee, self.consecutive_losses)
             if self.consecutive_losses >= self.loss_streak_threshold:
                 self.cooldown_until = now + self.loss_streak_cooldown_seconds
                 logger.error(
@@ -328,7 +427,14 @@ class RiskEngine100x:
             "total_trades": self.total_trades,
             "winning_trades": self.winning_trades,
             "win_rate": f"{win_rate:.1f}%",
+            "net_realized_pnl": f"{self.total_realized_pnl:+.4f}",
             "realized_pnl": f"{self.total_realized_pnl:+.4f}",
+            "cumulative_fees": f"{self.cumulative_fees:.4f}",
             "consecutive_losses": self.consecutive_losses,
+            "base_order_qty": self.base_order_qty,
+            "max_exposure_qty": self.max_exposure_qty,
+            "cooldown_seconds": self.cooldown_seconds,
+            "take_profit_pct": f"{self.take_profit_pct:.2%}",
+            "stop_loss_pct": f"{self.stop_loss_pct:.2%}",
             "in_cooldown": time.time() < self.cooldown_until,
         }

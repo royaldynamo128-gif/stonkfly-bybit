@@ -18,6 +18,7 @@ import hmac
 import json
 import logging
 import os
+from pathlib import Path
 import time
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
@@ -50,6 +51,17 @@ class BybitDemoClient:
 
         self.api_key = api_key or os.getenv("BYBIT_DEMO_API_KEY", "")
         self.api_secret = api_secret or os.getenv("BYBIT_DEMO_API_SECRET", "")
+        if not (self.api_key and self.api_secret):
+            env_file = Path(__file__).resolve().parent.parent / ".env"
+            if env_file.exists():
+                try:
+                    from dotenv import load_dotenv
+                    load_dotenv(env_file)
+                except ImportError:
+                    pass
+                self.api_key = self.api_key or os.getenv("BYBIT_DEMO_API_KEY", "")
+                self.api_secret = self.api_secret or os.getenv("BYBIT_DEMO_API_SECRET", "")
+
         self._time_offset_ms: int = 0
         self._instrument_cache: Dict[str, Dict[str, Any]] = {}
 
@@ -89,87 +101,116 @@ class BybitDemoClient:
         self, method: str, endpoint: str, params: Optional[Dict[str, Any]] = None, data: Optional[Dict[str, Any]] = None, auth: bool = True
     ) -> Dict[str, Any]:
         url = f"{self.base_url}{endpoint}"
-        headers = {
-            "Content-Type": "application/json",
-            "X-Referer": "stonkfly-bybit-demo",
-        }
+        max_retries = 3
 
-        if auth:
-            if not self.is_authenticated():
-                return {
-                    "status": "error",
-                    "retCode": -1,
-                    "retMsg": "Bybit Demo API credentials not configured",
-                }
-
-            now_ms = int(time.time() * 1000) + self._time_offset_ms
-            timestamp = str(now_ms)
-            recv_window = "5000"
-
-            if method.upper() == "GET":
-                query_str = ""
-                if params:
-                    query_str = "&".join(f"{k}={v}" for k, v in sorted(params.items()))
-                payload = query_str
-            else:
-                payload = json.dumps(data) if data else ""
-
-            signature = self._generate_signature(timestamp, recv_window, payload)
-            headers.update({
-                "X-BAPI-API-KEY": self.api_key,
-                "X-BAPI-SIGN": signature,
-                "X-BAPI-TIMESTAMP": timestamp,
-                "X-BAPI-RECV-WINDOW": recv_window,
-            })
-
-        try:
-            if method.upper() == "GET":
-                res = requests.get(url, headers=headers, params=params, timeout=10)
-            else:
-                res = requests.post(url, headers=headers, json=data, timeout=10)
-
-            if res.status_code != 200:
-                return {
-                    "status": "error",
-                    "status_code": res.status_code,
-                    "retCode": -1,
-                    "retMsg": f"HTTP {res.status_code}: {res.text[:200]}",
-                }
-
-            resp_json = res.json()
-            ret_code = resp_json.get("retCode", -1)
-            ret_msg = resp_json.get("retMsg", "")
-
-            if ret_code == 0:
-                return {
-                    "status": "ok",
-                    "retCode": 0,
-                    "retMsg": ret_msg,
-                    "result": resp_json.get("result", {}),
-                }
-            elif ret_code == 10010:
-                logger.error("Bybit Demo IP Unmatched: current public IP is not in API key whitelist.")
-                return {
-                    "status": "error",
-                    "retCode": 10010,
-                    "retMsg": "Unmatched IP: please whitelist current public IP in Bybit Demo API settings",
-                    "result": {},
-                }
-            else:
-                return {
-                    "status": "error",
-                    "retCode": ret_code,
-                    "retMsg": ret_msg,
-                    "result": resp_json.get("result", {}),
-                }
-
-        except Exception as e:
-            logger.error("Bybit Demo request failed (%s %s): %s", method, endpoint, e)
-            return {
-                "status": "error",
-                "retCode": -1,
-                "retMsg": str(e),
+        for attempt in range(max_retries):
+            headers = {
+                "Content-Type": "application/json",
+                "X-Referer": "stonkfly-bybit-demo",
             }
+
+            if auth:
+                if not self.is_authenticated():
+                    return {
+                        "status": "error",
+                        "retCode": -1,
+                        "retMsg": "Bybit Demo API credentials not configured",
+                    }
+
+                now_ms = int(time.time() * 1000) + self._time_offset_ms
+                timestamp = str(now_ms)
+                recv_window = "5000"
+
+                if method.upper() == "GET":
+                    query_str = ""
+                    if params:
+                        query_str = "&".join(f"{k}={v}" for k, v in params.items())
+                    payload = query_str
+                else:
+                    payload = json.dumps(data) if data else ""
+
+                signature = self._generate_signature(timestamp, recv_window, payload)
+                headers.update({
+                    "X-BAPI-API-KEY": self.api_key,
+                    "X-BAPI-SIGN": signature,
+                    "X-BAPI-TIMESTAMP": timestamp,
+                    "X-BAPI-RECV-WINDOW": recv_window,
+                })
+
+            try:
+                if method.upper() == "GET":
+                    req_url = f"{url}?{query_str}" if (auth and query_str) else url
+                    req_params = None if (auth and query_str) else params
+                    res = requests.get(req_url, headers=headers, params=req_params, timeout=10)
+                else:
+                    res = requests.post(url, headers=headers, json=data, timeout=10)
+
+                # Retry on rate limits or 5xx server errors
+                if res.status_code in (429, 500, 502, 503, 504) and attempt < max_retries - 1:
+                    sleep_sec = 0.5 * (2 ** attempt)
+                    logger.warning("Bybit Demo transient HTTP %d on %s, retrying in %.2fs...", res.status_code, endpoint, sleep_sec)
+                    time.sleep(sleep_sec)
+                    continue
+
+                if res.status_code != 200:
+                    return {
+                        "status": "error",
+                        "status_code": res.status_code,
+                        "retCode": -1,
+                        "retMsg": f"HTTP {res.status_code}: {res.text[:200]}",
+                    }
+
+                resp_json = res.json()
+                ret_code = resp_json.get("retCode", -1)
+                ret_msg = resp_json.get("retMsg", "")
+
+                if ret_code == 0:
+                    return {
+                        "status": "ok",
+                        "retCode": 0,
+                        "retMsg": ret_msg,
+                        "result": resp_json.get("result", {}),
+                    }
+                elif ret_code == 10010:
+                    logger.error("Bybit Demo IP Unmatched: current public IP is not in API key whitelist.")
+                    return {
+                        "status": "error",
+                        "retCode": 10010,
+                        "retMsg": "Unmatched IP: please whitelist current public IP in Bybit Demo API settings",
+                        "result": {},
+                    }
+                elif ret_code in (10002, 10006) and attempt < max_retries - 1:  # Rate limit or timestamp error
+                    if ret_code == 10002:  # timestamp error, re-sync time
+                        self.sync_server_time()
+                    time.sleep(0.5 * (2 ** attempt))
+                    continue
+                else:
+                    return {
+                        "status": "error",
+                        "retCode": ret_code,
+                        "retMsg": ret_msg,
+                        "result": resp_json.get("result", {}),
+                    }
+
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+                if attempt < max_retries - 1:
+                    sleep_sec = 0.5 * (2 ** attempt)
+                    logger.warning("Bybit Demo connection/timeout on %s (%s), retrying in %.2fs...", endpoint, e, sleep_sec)
+                    time.sleep(sleep_sec)
+                    continue
+                logger.error("Bybit Demo request timed out after retries (%s %s): %s", method, endpoint, e)
+                return {
+                    "status": "error",
+                    "retCode": -1,
+                    "retMsg": f"Connection/Timeout: {e}",
+                }
+            except Exception as e:
+                logger.error("Bybit Demo request failed (%s %s): %s", method, endpoint, e)
+                return {
+                    "status": "error",
+                    "retCode": -1,
+                    "retMsg": str(e),
+                }
 
     # Public Market Data Endpoints
     def fetch_server_time(self) -> Dict[str, Any]:
@@ -226,6 +267,11 @@ class BybitDemoClient:
                 acc = items[0]
                 total_equity = float(acc.get("totalEquity", 0.0) or 0.0)
                 wallet_bal = float(acc.get("totalWalletBalance", 0.0) or 0.0)
+                total_margin_balance = float(acc.get("totalMarginBalance", 0.0) or 0.0)
+                total_available_balance = float(acc.get("totalAvailableBalance", 0.0) or 0.0)
+                total_initial_margin = float(acc.get("totalInitialMargin", 0.0) or 0.0)
+                total_maintenance_margin = float(acc.get("totalMaintenanceMargin", 0.0) or 0.0)
+                account_im_rate = float(acc.get("accountIMRate", 0.0) or 0.0)
                 coins = acc.get("coin", [])
                 usdt_coin = next((c for c in coins if c.get("coin") == "USDT"), {})
                 usdt_equity = float(usdt_coin.get("equity", 0.0) or 0.0)
@@ -237,6 +283,11 @@ class BybitDemoClient:
                     "retMsg": "OK",
                     "total_equity": total_equity,
                     "total_wallet_balance": wallet_bal,
+                    "total_margin_balance": total_margin_balance or total_equity,
+                    "total_available_balance": total_available_balance or total_equity,
+                    "total_initial_margin": total_initial_margin,
+                    "total_maintenance_margin": total_maintenance_margin,
+                    "account_im_rate": account_im_rate,
                     "usdt_equity": usdt_equity or total_equity,
                     "usdt_balance": usdt_balance or wallet_bal,
                     "unrealized_pnl": unrealized_pnl,
@@ -354,4 +405,81 @@ class BybitDemoClient:
             "orderId": order_id,
         }
         return self._request("POST", "/v5/order/cancel", data=body, auth=True)
+
+    def set_trading_stop(
+        self,
+        symbol: str = "XRPUSDT",
+        take_profit: Optional[float] = None,
+        stop_loss: Optional[float] = None,
+        trailing_stop: Optional[float] = None,
+        tp_size: Optional[float] = None,
+        sl_size: Optional[float] = None,
+        tp_trigger_by: str = "LastPrice",
+        sl_trigger_by: str = "LastPrice",
+        tpsl_mode: str = "Full",
+        tp_order_type: str = "Market",
+        sl_order_type: str = "Market",
+        position_idx: int = 0,
+        category: str = "linear",
+    ) -> Dict[str, Any]:
+        """
+        Configures Stop Loss, Take Profit, and Trailing Stop on an open Bybit Demo position.
+        Endpoint: POST /v5/position/trading-stop
+        """
+        body: Dict[str, Any] = {
+            "category": category,
+            "symbol": symbol,
+            "positionIdx": position_idx,
+            "tpslMode": tpsl_mode,
+            "tpOrderType": tp_order_type,
+            "slOrderType": sl_order_type,
+            "tpTriggerBy": tp_trigger_by,
+            "slTriggerBy": sl_trigger_by,
+        }
+        if take_profit is not None:
+            body["takeProfit"] = f"{take_profit:.4f}"
+        if stop_loss is not None:
+            body["stopLoss"] = f"{stop_loss:.4f}"
+        if trailing_stop is not None:
+            body["trailingStop"] = f"{trailing_stop:.4f}"
+        if tp_size is not None:
+            body["tpSize"] = str(tp_size)
+        if sl_size is not None:
+            body["slSize"] = str(sl_size)
+
+        return self._request("POST", "/v5/position/trading-stop", data=body, auth=True)
+
+    def fetch_executions(
+        self,
+        symbol: str = "XRPUSDT",
+        category: str = "linear",
+        limit: int = 20,
+    ) -> Dict[str, Any]:
+        """
+        Fetches official trade execution history (fills, exact prices, deducted fees).
+        Endpoint: GET /v5/execution/list
+        """
+        params = {
+            "category": category,
+            "symbol": symbol,
+            "limit": str(limit),
+        }
+        return self._request("GET", "/v5/execution/list", params=params, auth=True)
+
+    def fetch_closed_pnl(
+        self,
+        symbol: str = "XRPUSDT",
+        category: str = "linear",
+        limit: int = 10,
+    ) -> Dict[str, Any]:
+        """
+        Fetches official closed PnL history for positions closed on Bybit Demo.
+        Endpoint: GET /v5/position/closed-pnl
+        """
+        params = {
+            "category": category,
+            "symbol": symbol,
+            "limit": str(limit),
+        }
+        return self._request("GET", "/v5/position/closed-pnl", params=params, auth=True)
 
