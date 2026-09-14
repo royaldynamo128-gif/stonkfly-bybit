@@ -422,6 +422,9 @@ def main():
                             last_trade_time = now_ts
                         elif is_closing:
                             last_trade_side = "FLAT"
+                            risk_engine.size = 0.0
+                            risk_engine.side = "FLAT"
+                            prev_pos_size = 0.0
                     else:
                         broker_reason = order_result.get("reason") or f"Bybit retCode {order_result.get('retCode', 'unknown')}"
                         order_result["intent"] = risk_action.get("reason", "")
