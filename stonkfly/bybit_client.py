@@ -471,6 +471,7 @@ class BybitDemoClient:
         symbol: str = "XRPUSDT",
         category: str = "linear",
         limit: int = 10,
+        cursor: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Fetches official closed PnL history for positions closed on Bybit Demo.
@@ -481,5 +482,8 @@ class BybitDemoClient:
             "symbol": symbol,
             "limit": str(limit),
         }
+        if cursor:
+            params["cursor"] = cursor
         return self._request("GET", "/v5/position/closed-pnl", params=params, auth=True)
+
 

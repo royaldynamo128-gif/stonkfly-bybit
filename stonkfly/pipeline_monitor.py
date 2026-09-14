@@ -287,9 +287,28 @@ class PipelineMonitor:
         pos = latest_data.get("position", {})
         perf = latest_data.get("performance", {})
         unrealized = float(pos.get("unrealized_pnl", 0.0) or 0.0)
-        realized = perf.get("realized_pnl", "0.0")
+        try:
+            realized_val = float(perf.get("realized_pnl", "0.0") or 0.0)
+        except Exception:
+            realized_val = 0.0
         fees = perf.get("cumulative_fees", "0.0")
-        return True, f"Unrealized: ${unrealized:+.4f}", f"Realized: ${realized}, Fees: ${fees}"
+
+        # Ground-truth verification against Bybit Demo exchange
+        if self.client.is_authenticated() and not getattr(self.client, "ip_restricted", False):
+            try:
+                wallet = self.client.fetch_wallet_balance()
+                bybit_equity = float(wallet.get("total_equity", 0.0) or 0.0)
+                local_equity = float(perf.get("equity", 0.0) or latest_data.get("capital", {}).get("equity", 0.0) or 0.0)
+                if abs(bybit_equity - local_equity) > 0.10:
+                    return False, f"Equity drift (Bybit=${bybit_equity:.2f}, Local=${local_equity:.2f})", "Local recorded equity diverges from Bybit Demo wallet balance"
+
+                # Check for impossible negative PnL magnitudes
+                if abs(realized_val) > (bybit_equity * 10.0 + 50.0):
+                    return False, f"Bogus Realized PnL (${realized_val:.4f})", "Realized PnL magnitude exceeds account capital by >10x (indicates accounting calculation error)"
+            except Exception as e:
+                logger.debug("PnL exchange check note: %s", e)
+
+        return True, f"Unrealized: ${unrealized:+.4f}", f"Realized: ${realized_val:+.4f}, Fees: ${fees}"
 
     def _verify_rewards(self) -> Tuple[bool, str, str]:
         if not self.learning_audit_file.exists():
@@ -298,6 +317,20 @@ class PipelineMonitor:
             lines = [l.strip() for l in self.learning_audit_file.read_text().splitlines() if l.strip()]
             if not lines:
                 return True, "0 trades", "No records yet"
+
+            # Check recent trades for mathematical validity
+            for line in lines[-10:]:
+                rec = json.loads(line)
+                ep = float(rec.get("entry_price", 1.0))
+                roe = float(rec.get("roe_pct", 0.0))
+                net = float(rec.get("net_pnl", rec.get("realized_pnl", 0.0) - rec.get("fee", 0.0)))
+                if ep <= 0.0:
+                    return False, f"Zero entry price (ep={ep})", "Trade record has invalid entry price <= 0.0"
+                if abs(roe) > 500.0:
+                    return False, f"Abnormal ROE ({roe:.1f}%)", "ROE percentage exceeds 500% (indicates division by zero or invalid margin)"
+                if abs(net) > 50.0:
+                    return False, f"Corrupted Trade PnL (${net:.2f})", "Single trade net PnL exceeds account size"
+
             last_rec = json.loads(lines[-1])
             reward = float(last_rec.get("reward", 0.0))
             stimulus = last_rec.get("stimulus", "none")

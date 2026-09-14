@@ -458,9 +458,11 @@ class RiskEngine100x:
         duration_seconds: float,
         now: float,
         fee: float = 0.0,
+        is_net: bool = False,
     ) -> None:
         """Updates win/loss streak, fees, and net drawdown tracking."""
-        net_pnl = realized_pnl - fee
+        net_pnl = realized_pnl if is_net else (realized_pnl - fee)
+        gross_pnl = (realized_pnl + fee) if is_net else realized_pnl
         self.total_trades += 1
         self.total_realized_pnl += net_pnl
         self.cumulative_fees += fee
@@ -469,10 +471,10 @@ class RiskEngine100x:
         if net_pnl > 0:
             self.winning_trades += 1
             self.consecutive_losses = 0
-            logger.info("Trade closed in NET PROFIT: +$%.4f (Gross: $%.4f, Fee: $%.4f, Duration: %.1fs)", net_pnl, realized_pnl, fee, duration_seconds)
+            logger.info("Trade closed in NET PROFIT: +$%.4f (Gross: $%.4f, Fee: $%.4f, Duration: %.1fs)", net_pnl, gross_pnl, fee, duration_seconds)
         else:
             self.consecutive_losses += 1
-            logger.warning("Trade closed in NET LOSS: -$%.4f (Gross: $%.4f, Fee: $%.4f, Loss streak: %d)", abs(net_pnl), realized_pnl, fee, self.consecutive_losses)
+            logger.warning("Trade closed in NET LOSS: -$%.4f (Gross: $%.4f, Fee: $%.4f, Loss streak: %d)", abs(net_pnl), gross_pnl, fee, self.consecutive_losses)
             if self.consecutive_losses >= self.loss_streak_threshold:
                 self.cooldown_until = now + self.loss_streak_cooldown_seconds
                 logger.error(

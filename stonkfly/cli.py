@@ -129,6 +129,13 @@ def main():
     ledger = Ledger(out / "ledger.sqlite", settings, ledger_mode)
     learning_loop = LearningLoop(out)
     risk_engine = RiskEngine100x(symbol=primary_symbol)
+    risk_engine.total_realized_pnl = learning_loop.cumulative_net_pnl
+    risk_engine.cumulative_fees = learning_loop.cumulative_fees
+    risk_engine.total_trades = len(learning_loop.recent_trades)
+    risk_engine.winning_trades = sum(
+        1 for t in learning_loop.recent_trades
+        if (t.get("net_pnl") if "net_pnl" in t else (t.get("realized_pnl", 0.0) - t.get("fee", 0.0))) > 0
+    )
 
     try:
         if a.live:
@@ -209,15 +216,17 @@ def main():
 
         reload_active_params_if_changed()
 
-        # Track exchange closed PnL timestamps to prevent missed trade evaluations
-        last_closed_pnl_created_time = 0
+        # Track exchange closed PnL order IDs to prevent missed or duplicate trade evaluations
+        seen_closed_order_ids: set[str] = set()
         if hasattr(broker, "client") and broker.client.is_authenticated():
             try:
-                init_pnl = broker.client.fetch_closed_pnl(primary_symbol, limit=3)
+                init_pnl = broker.client.fetch_closed_pnl(primary_symbol, limit=20)
                 if init_pnl.get("retCode") == 0:
                     init_list = init_pnl.get("result", {}).get("list", [])
-                    if init_list:
-                        last_closed_pnl_created_time = max(int(x.get("createdTime", 0)) for x in init_list)
+                    for x in init_list:
+                        oid = x.get("orderId")
+                        if oid:
+                            seen_closed_order_ids.add(str(oid))
             except Exception as e_pnl_init:
                 logger.debug("Closed PnL init check: %s", e_pnl_init)
 
@@ -251,7 +260,12 @@ def main():
                 # 3. Update Risk Engine with current position & Dynamic Capital Sizing
                 prev_pos_size = risk_engine.size
                 prev_pos_side = risk_engine.side
+                prev_pos_entry = risk_engine.entry_price
                 risk_engine.update_position_from_bybit(remote_positions, mid_price)
+                if risk_engine.size > 0 and risk_engine.entry_price > 0:
+                    last_trade_entry_price = risk_engine.entry_price
+                    last_trade_side = risk_engine.side
+
                 sizing = risk_engine.calculate_dynamic_sizing(
                     available_balance=available_balance,
                     current_equity=current_equity,
@@ -269,20 +283,26 @@ def main():
                     # Query Bybit /v5/position/closed-pnl for exact official exchange figures
                     if hasattr(broker, "client") and broker.client.is_authenticated():
                         try:
-                            pnl_res = broker.client.fetch_closed_pnl(primary_symbol, limit=3)
+                            pnl_res = broker.client.fetch_closed_pnl(primary_symbol, limit=5)
                             if pnl_res.get("retCode") == 0:
                                 pnl_records = pnl_res.get("result", {}).get("list", [])
-                                new_records = [r for r in pnl_records if int(r.get("createdTime", 0)) > last_closed_pnl_created_time]
+                                new_records = [r for r in pnl_records if str(r.get("orderId", "")) not in seen_closed_order_ids]
                                 if new_records:
                                     for rec in sorted(new_records, key=lambda r: int(r.get("createdTime", 0))):
-                                        last_closed_pnl_created_time = max(last_closed_pnl_created_time, int(rec.get("createdTime", 0)))
-                                        c_pnl = float(rec.get("closedPnl", 0.0))
-                                        c_fee = float(rec.get("execFee", 0.0))
-                                        c_entry = float(rec.get("avgEntryPrice", 0.0) or last_trade_entry_price or mid_price)
+                                        oid = str(rec.get("orderId", ""))
+                                        if oid:
+                                            seen_closed_order_ids.add(oid)
+                                        c_pnl = float(rec.get("closedPnl", 0.0))  # Net realized PnL from Bybit
+                                        open_fee = float(rec.get("openFee", 0.0))
+                                        close_fee = float(rec.get("closeFee", 0.0))
+                                        c_fee = (open_fee + close_fee) if (open_fee > 0 or close_fee > 0) else float(rec.get("execFee", 0.0))
+                                        c_entry = float(rec.get("avgEntryPrice", 0.0) or prev_pos_entry or last_trade_entry_price or mid_price)
+                                        if c_entry <= 0:
+                                            c_entry = mid_price
                                         c_exit = float(rec.get("avgExitPrice", 0.0) or mid_price)
                                         c_qty = float(rec.get("qty", 0.0) or prev_pos_size)
 
-                                        risk_engine.record_trade_completion(realized_pnl=c_pnl, duration_seconds=duration, now=now_ts, fee=c_fee)
+                                        risk_engine.record_trade_completion(realized_pnl=c_pnl, duration_seconds=duration, now=now_ts, fee=c_fee, is_net=True)
                                         _, stim, _ = learning_loop.evaluate_completed_trade(
                                             entry_price=c_entry,
                                             exit_price=c_exit,
@@ -296,23 +316,28 @@ def main():
                                             regime=getattr(market, "last_context", {}).get("regime", "NEUTRAL"),
                                             neural_decision=neural if "neural" in locals() else None,
                                             current_equity=current_equity,
+                                            is_net=True,
                                         )
                                         current_stimulus = stim
                                         evaluated = True
-                                        logger.info("Bybit closed-pnl reconciled: Net PnL=$%.4f, Fee=$%.4f, Stimulus=%s", c_pnl - c_fee, c_fee, stim)
+                                        logger.info("Bybit closed-pnl reconciled: Net PnL=$%.4f, Fee=$%.4f, Stimulus=%s", c_pnl, c_fee, stim)
                         except Exception as ep:
                             logger.warning("Closed PnL query note in loop: %s", ep)
 
                     if not evaluated:
-                        # Fallback calculation
-                        leg_pnl = (mid_price - last_trade_entry_price) * prev_pos_size if prev_pos_side == "LONG" else (last_trade_entry_price - mid_price) * prev_pos_size
-                        entry_notional = prev_pos_size * (last_trade_entry_price or mid_price)
+                        # Fallback calculation: guard against zero entry price
+                        fallback_entry = prev_pos_entry or last_trade_entry_price
+                        if fallback_entry <= 0:
+                            logger.warning("No valid entry price available for closing %s %s! Defaulting entry to mark price to prevent bogus loss.", prev_pos_side, prev_pos_size)
+                            fallback_entry = mid_price
+                        leg_pnl = (mid_price - fallback_entry) * prev_pos_size if prev_pos_side == "LONG" else (fallback_entry - mid_price) * prev_pos_size
+                        entry_notional = prev_pos_size * fallback_entry
                         exit_notional = prev_pos_size * mid_price
                         est_fee = (entry_notional + exit_notional) * 0.00055
-                        risk_engine.record_trade_completion(realized_pnl=leg_pnl, duration_seconds=duration, now=now_ts, fee=est_fee)
+                        risk_engine.record_trade_completion(realized_pnl=leg_pnl, duration_seconds=duration, now=now_ts, fee=est_fee, is_net=False)
                         try:
                             _, stim, _ = learning_loop.evaluate_completed_trade(
-                                entry_price=last_trade_entry_price or mid_price,
+                                entry_price=fallback_entry,
                                 exit_price=mid_price,
                                 side=prev_pos_side,
                                 qty=prev_pos_size,
@@ -324,12 +349,14 @@ def main():
                                 regime=getattr(market, "last_context", {}).get("regime", "NEUTRAL"),
                                 neural_decision=neural if "neural" in locals() else None,
                                 current_equity=current_equity,
+                                is_net=False,
                             )
                             current_stimulus = stim
                         except Exception as el:
                             logger.warning("Fallback learning evaluation note: %s", el)
                     prev_pos_size = 0.0
                     last_trade_side = "FLAT"
+                    last_trade_entry_price = 0.0
 
                 # 4. Adaptive Information Gate: Check if market state materially changed
                 gate_status = getattr(market, "last_gate_status", {"should_infer": True, "delta": 1.0})
@@ -385,25 +412,28 @@ def main():
                         )
                         if prev_pos_size > 0 and is_closing:
                             duration = now_ts - last_trade_time if last_trade_time > 0 else 30.0
+                            pos_entry = risk_engine.entry_price or last_trade_entry_price or mid_price
+                            if pos_entry <= 0:
+                                pos_entry = mid_price
                             if prev_pos_side == "LONG":
-                                leg_pnl = (mid_price - last_trade_entry_price) * prev_pos_size
-                                mfe = max(0.0, (risk_engine.highest_price - last_trade_entry_price) * prev_pos_size)
-                                mae = max(0.0, (last_trade_entry_price - risk_engine.lowest_price) * prev_pos_size)
+                                leg_pnl = (mid_price - pos_entry) * prev_pos_size
+                                mfe = max(0.0, (risk_engine.highest_price - pos_entry) * prev_pos_size)
+                                mae = max(0.0, (pos_entry - risk_engine.lowest_price) * prev_pos_size)
                             else:
-                                leg_pnl = (last_trade_entry_price - mid_price) * prev_pos_size
-                                mfe = max(0.0, (last_trade_entry_price - risk_engine.lowest_price) * prev_pos_size)
-                                mae = max(0.0, (risk_engine.highest_price - last_trade_entry_price) * prev_pos_size)
+                                leg_pnl = (pos_entry - mid_price) * prev_pos_size
+                                mfe = max(0.0, (pos_entry - risk_engine.lowest_price) * prev_pos_size)
+                                mae = max(0.0, (risk_engine.highest_price - pos_entry) * prev_pos_size)
 
                             # Bybit linear taker fee: 0.055% entry + 0.055% exit = 0.11% total round-trip
-                            entry_notional = prev_pos_size * last_trade_entry_price
+                            entry_notional = prev_pos_size * pos_entry
                             exit_notional = prev_pos_size * mid_price
                             fee = (entry_notional + exit_notional) * 0.00055
 
-                            risk_engine.record_trade_completion(realized_pnl=leg_pnl, duration_seconds=duration, now=now_ts, fee=fee)
+                            risk_engine.record_trade_completion(realized_pnl=leg_pnl, duration_seconds=duration, now=now_ts, fee=fee, is_net=False)
 
                             try:
                                 _, stim, _ = learning_loop.evaluate_completed_trade(
-                                    entry_price=last_trade_entry_price,
+                                    entry_price=pos_entry,
                                     exit_price=mid_price,
                                     side=prev_pos_side,
                                     qty=prev_pos_size,
@@ -415,6 +445,7 @@ def main():
                                     regime=getattr(market, "last_context", {}).get("regime", "NEUTRAL"),
                                     neural_decision=neural,
                                     current_equity=current_equity,
+                                    is_net=False,
                                 )
                                 current_stimulus = stim
                             except Exception as el:

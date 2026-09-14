@@ -74,6 +74,9 @@ class LearningLoop:
                         self.cumulative_fees += fee
                         r = record.get("reward", 0.0)
                         self.reward_ema = r if len(self.recent_trades) == 1 else (self.ema_alpha * r + (1.0 - self.ema_alpha) * self.reward_ema)
+                        dd = float(record.get("drawdown_pct", 0.0))
+                        if 0.0 <= dd < 90.0 and dd > self.max_drawdown_pct:
+                            self.max_drawdown_pct = dd
                     except Exception:
                         continue
             self.recent_trades = self.recent_trades[-200:]
@@ -95,6 +98,7 @@ class LearningLoop:
         regime: str = "NEUTRAL",
         neural_decision: Optional[Dict[str, Any]] = None,
         current_equity: float = 10.0,
+        is_net: bool = False,
     ) -> Tuple[float, str, Dict[str, Any]]:
         """
         Computes the normalized mathematical reward in [-1.0, 1.0]:
@@ -104,12 +108,17 @@ class LearningLoop:
           - stimulus: 'reward' (PAM11), 'aversive' (PPL101), or 'none'
         """
         neural = neural_decision or {}
+        # Guard against zero entry price in calculations
+        if entry_price <= 0:
+            entry_price = exit_price if exit_price > 0 else 1.0
+
         notional = entry_price * qty
         margin = (notional / self.target_leverage) if self.target_leverage > 0 else (notional / 100.0)
-        margin = max(0.01, margin)
+        margin = max(0.05, margin)
 
         # 1. True Net Financial Return
-        net_pnl = realized_pnl - fee
+        net_pnl = realized_pnl if is_net else (realized_pnl - fee)
+        gross_pnl = (realized_pnl + fee) if is_net else realized_pnl
         net_roe = net_pnl / margin
         trade_pnl_pct = net_roe * 100.0
 
@@ -169,7 +178,7 @@ class LearningLoop:
             "entry_price": round(entry_price, 4),
             "exit_price": round(exit_price, 4),
             "duration_seconds": round(duration_seconds, 1),
-            "gross_pnl": round(realized_pnl, 4),
+            "gross_pnl": round(gross_pnl, 4),
             "net_pnl": round(net_pnl, 4),
             "fee": round(fee, 4),
             "cumulative_fees": round(self.cumulative_fees, 4),
@@ -225,12 +234,17 @@ class LearningLoop:
                 "risk_adjusted_return": 0.0,
             }
 
-        net_wins = [t for t in self.recent_trades if t.get("net_pnl", 0.0) > 0]
-        net_losses = [t for t in self.recent_trades if t.get("net_pnl", 0.0) <= 0]
+        def _get_net(t: Dict[str, Any]) -> float:
+            if "net_pnl" in t:
+                return float(t["net_pnl"])
+            return float(t.get("realized_pnl", 0.0)) - float(t.get("fee", 0.0))
+
+        net_wins = [t for t in self.recent_trades if _get_net(t) > 0]
+        net_losses = [t for t in self.recent_trades if _get_net(t) <= 0]
         win_rate = (len(net_wins) / len(self.recent_trades) * 100.0)
 
-        total_gain = sum(t.get("net_pnl", 0.0) for t in net_wins)
-        total_loss = abs(sum(t.get("net_pnl", 0.0) for t in net_losses))
+        total_gain = sum(_get_net(t) for t in net_wins)
+        total_loss = abs(sum(_get_net(t) for t in net_losses))
         profit_factor = (total_gain / total_loss) if total_loss > 0 else (99.0 if total_gain > 0 else 0.0)
 
         # Risk-adjusted return proxy (Sharpe ratio proxy across ROEs)
@@ -267,7 +281,7 @@ class LearningLoop:
             "total_evaluated": len(self.recent_trades),
             "win_rate": f"{win_rate:.1f}%",
             "profit_factor": round(profit_factor, 2),
-            "net_pnl": round(sum(t.get("net_pnl", 0.0) for t in self.recent_trades), 4),
+            "net_pnl": round(sum(_get_net(t) for t in self.recent_trades), 4),
             "cumulative_fees": round(self.cumulative_fees, 4),
             "mean_reward": round(sum(t.get("reward", 0.0) for t in self.recent_trades) / len(self.recent_trades), 4),
             "reward_ema": round(self.reward_ema, 4),
