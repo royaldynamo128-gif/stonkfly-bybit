@@ -2,12 +2,13 @@
 stonkfly/continuous_optimizer.py
 ================================
 Continuous Self-Improvement, Weakness Diagnosis, Parameter Optimization,
-and Rigorous Backtest Validation Engine for 100x Bybit Demo Trading.
+and Rigorous Walk-Forward Backtest Validation Engine for 100x Bybit Demo Trading.
 
 Lifecycle:
   Observe -> Diagnose Weakness -> Formulate Hypothesis -> Propose Improvement ->
-  Backtest on Real Market Data -> Validate against Strict Profit/Risk Gates ->
-  Deploy or Reject -> Audit Trail -> Monitor for Regressions
+  Walk-Forward Validation (70% Train / 30% Test) -> 1.5x Fee Stress Testing ->
+  Validate against Strict Net Profit & Risk Gates -> Deploy or Reject ->
+  Dual-Ledger Audit Trail -> Hot-Reload into 100x Risk Engine
 """
 
 from __future__ import annotations
@@ -29,20 +30,24 @@ logger = logging.getLogger("stonkfly.optimizer")
 class OptimizationCandidate:
     candidate_id: str
     timestamp: float
+    cycle: int
     target_parameter: str
     baseline_value: Any
     proposed_value: Any
     hypothesis: str
-    backtest_metrics: Dict[str, Any]
+    in_sample_metrics: Dict[str, Any]
+    out_of_sample_metrics: Dict[str, Any]
+    stress_metrics_1_5x: Dict[str, Any]
     validation_status: str  # "APPROVED", "REJECTED"
     rejection_reason: Optional[str] = None
+    deployed: bool = False
 
 
 class ContinuousOptimizer:
     """
-    Autonomous engine that continuously searches for systematic weaknesses,
-    proposes calibrated parameters, backtests them against recorded Bybit Demo market
-    candles, and safely applies only validated improvements.
+    Autonomous quantitative engine that continuously searches for systematic weaknesses,
+    proposes calibrated parameters, validates them using 70/30 walk-forward backtests and
+    1.5x fee stress tests on recorded market candles, and safely applies only validated improvements.
     """
 
     def __init__(
@@ -55,17 +60,21 @@ class ContinuousOptimizer:
         self.client = bybit_client
         self.symbol = symbol
         self.audit_log = run_dir / "optimization_audit.jsonl"
+        self.improvement_ledger = run_dir / "improvement_ledger.jsonl"
         self.active_params_file = run_dir / "active_parameters.json"
         self.last_run_time: float = 0.0
         self.total_evaluations: int = 0
         self.total_deployments: int = 0
 
-        # Default / Baseline Parameters
+        # Baseline Quantitative Parameters for 100x Linear Contracts
         self.current_params: Dict[str, Any] = {
             "cooldown_seconds": 180.0,
             "take_profit_pct": 0.010,
             "trailing_activation_pct": 0.005,
             "trailing_distance_pct": 0.002,
+            "breakeven_activation_pct": 0.0025,
+            "breakeven_lock_pct": 0.0012,
+            "min_reward_to_cost_ratio": 2.5,
             "stop_loss_pct": 0.004,
             "c_fee": 0.40,
             "c_churn": 0.35,
@@ -99,11 +108,12 @@ class ContinuousOptimizer:
     ) -> Dict[str, Any]:
         """
         Executes one full cycle of the continuous improvement loop:
-        1. Detect weaknesses from live/recent performance.
-        2. Propose candidate parameter adjustments.
-        3. Backtest on recorded market candles.
-        4. Validate against strict criteria.
-        5. Deploy if improved, reject if degraded.
+        1. Diagnose weaknesses from live/recent performance.
+        2. Split market candles into 70% In-Sample and 30% Out-of-Sample.
+        3. Propose candidate parameter adjustments.
+        4. Run walk-forward backtest and 1.5x fee stress test.
+        5. Validate against strict net profitability and drawdown criteria.
+        6. Record in improvement ledger and deploy if approved.
         """
         self.last_run_time = time.time()
         self.total_evaluations += 1
@@ -119,70 +129,110 @@ class ContinuousOptimizer:
                 "deployed_improvement": None,
             }
 
-        # 2. Benchmark baseline on current candles
-        baseline_result = self.backtest_parameters(self.current_params, market_candles, current_equity)
+        # 2. Walk-Forward Partition: 70% In-Sample (Train), 30% Out-of-Sample (Test)
+        split_idx = int(len(market_candles) * 0.70)
+        train_candles = market_candles[:split_idx]
+        test_candles = market_candles[split_idx:]
 
-        # 3. Formulate candidate variations based on diagnosed weaknesses
+        # 3. Benchmark baseline across both windows
+        base_is = self.backtest_parameters(self.current_params, train_candles, current_equity, fee_mult=1.0)
+        base_oos = self.backtest_parameters(self.current_params, test_candles, current_equity, fee_mult=1.0)
+        base_stress = self.backtest_parameters(self.current_params, test_candles, current_equity, fee_mult=1.5)
+
+        # 4. Formulate candidate variations based on diagnosed weaknesses
         candidates = self.generate_candidates(weaknesses)
         deployed_record: Optional[Dict[str, Any]] = None
 
         for cand in candidates:
-            # 4. Backtest candidate
+            cand_param = cand["param"]
+            cand_val = cand["value"]
             test_params = dict(self.current_params)
-            test_params[cand["param"]] = cand["value"]
-            cand_result = self.backtest_parameters(test_params, market_candles, current_equity)
+            test_params[cand_param] = cand_val
 
-            # 5. Validation Gate
-            passed, reason = self.validate_candidate(baseline_result, cand_result)
+            # Backtest on In-Sample
+            cand_is = self.backtest_parameters(test_params, train_candles, current_equity, fee_mult=1.0)
+            # Backtest on Out-of-Sample
+            cand_oos = self.backtest_parameters(test_params, test_candles, current_equity, fee_mult=1.0)
+            # 1.5x Fee Stress Test on Out-of-Sample
+            cand_stress = self.backtest_parameters(test_params, test_candles, current_equity, fee_mult=1.5)
+
+            # 5. Strict Walk-Forward Validation Gate
+            passed, reason = self.validate_candidate_walk_forward(
+                base_is=base_is,
+                cand_is=cand_is,
+                base_oos=base_oos,
+                cand_oos=cand_oos,
+                base_stress=base_stress,
+                cand_stress=cand_stress,
+            )
+
+            cand_id = hashlib.sha256(
+                f"{time.time()}:{cand_param}:{cand_val}:{self.total_evaluations}".encode()
+            ).hexdigest()[:12]
 
             record = {
+                "candidate_id": cand_id,
                 "timestamp": time.time(),
+                "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S IST", time.localtime()),
                 "cycle": self.total_evaluations,
-                "param": cand["param"],
-                "baseline_value": self.current_params[cand["param"]],
-                "candidate_value": cand["value"],
+                "target_parameter": cand_param,
+                "baseline_value": self.current_params.get(cand_param),
+                "proposed_value": cand_val,
                 "hypothesis": cand["hypothesis"],
-                "baseline_metrics": {
-                    "profit_factor": round(baseline_result["profit_factor"], 2),
-                    "net_pnl": round(baseline_result["net_pnl"], 4),
-                    "win_rate": f"{baseline_result['win_rate']:.1f}%",
-                    "max_drawdown": f"{baseline_result['max_drawdown_pct']:.2f}%",
+                "in_sample_metrics": {
+                    "profit_factor": round(cand_is["profit_factor"], 2),
+                    "net_pnl": round(cand_is["net_pnl"], 4),
+                    "win_rate": f"{cand_is['win_rate']:.1f}%",
+                    "max_drawdown": f"{cand_is['max_drawdown_pct']:.2f}%",
+                    "total_trades": cand_is["total_trades"],
                 },
-                "candidate_metrics": {
-                    "profit_factor": round(cand_result["profit_factor"], 2),
-                    "net_pnl": round(cand_result["net_pnl"], 4),
-                    "win_rate": f"{cand_result['win_rate']:.1f}%",
-                    "max_drawdown": f"{cand_result['max_drawdown_pct']:.2f}%",
+                "out_of_sample_metrics": {
+                    "profit_factor": round(cand_oos["profit_factor"], 2),
+                    "net_pnl": round(cand_oos["net_pnl"], 4),
+                    "win_rate": f"{cand_oos['win_rate']:.1f}%",
+                    "max_drawdown": f"{cand_oos['max_drawdown_pct']:.2f}%",
+                    "total_trades": cand_oos["total_trades"],
+                },
+                "stress_metrics_1_5x": {
+                    "fee_multiplier": 1.5,
+                    "profit_factor": round(cand_stress["profit_factor"], 2),
+                    "net_pnl": round(cand_stress["net_pnl"], 4),
+                    "win_rate": f"{cand_stress['win_rate']:.1f}%",
                 },
                 "validation_status": "APPROVED" if passed else "REJECTED",
                 "rejection_reason": reason if not passed else None,
+                "deployed": False,
             }
 
-            self._log_audit(record)
-
-            # 6. Deploy if approved
+            # 6. Deploy if approved (limit 1 deployment per cycle)
             if passed and deployed_record is None:
-                self.current_params[cand["param"]] = cand["value"]
+                self.current_params[cand_param] = cand_val
                 self.save_active_params()
                 self.total_deployments += 1
+                record["deployed"] = True
                 deployed_record = record
                 logger.info(
-                    "DEPLOYED VALIDATED IMPROVEMENT: %s -> %s (PF: %.2f -> %.2f)",
-                    cand["param"], cand["value"], baseline_result["profit_factor"], cand_result["profit_factor"]
+                    "DEPLOYED WALK-FORWARD VALIDATED IMPROVEMENT: %s -> %s (OOS Net PnL: $%.4f, OOS PF: %.2f)",
+                    cand_param, cand_val, cand_oos["net_pnl"], cand_oos["profit_factor"]
                 )
-                # Baseline updates to new params for subsequent candidate tests
-                baseline_result = cand_result
+                # Baseline updates to new params for subsequent candidate evaluations
+                base_is = cand_is
+                base_oos = cand_oos
+                base_stress = cand_stress
+
+            self._log_improvement(record)
 
         return {
             "status": "OPTIMIZATION_CYCLE_COMPLETED",
             "diagnosis": diagnosis,
-            "baseline_profit_factor": baseline_result.get("profit_factor", 0.0),
+            "baseline_oos_net_pnl": round(base_oos.get("net_pnl", 0.0), 4),
+            "baseline_oos_profit_factor": round(base_oos.get("profit_factor", 0.0), 2),
             "deployed_improvement": deployed_record,
             "total_deployments": self.total_deployments,
         }
 
     def diagnose_weaknesses(self, history: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Examines recent trades to detect poor win rate, churn, fee drag, or drawdowns."""
+        """Examines recent trades to detect fee drag, chop overtrading, low win rate, or poor PF."""
         if not history:
             return {"status": "NO_HISTORY", "weaknesses": []}
 
@@ -223,40 +273,57 @@ class ContinuousOptimizer:
         candidates = []
         weakness_types = {w["type"] for w in weaknesses}
 
-        # If Fee Drag or Churn is detected -> test wider profit targets and longer cooldowns
+        # 1. Address Fee Drag & Churn: Increase targets, extend cooldowns, raise cost hurdle
         if "FEE_DRAG" in weakness_types or "OVERTRADING_CHURN" in weakness_types or not weaknesses:
             curr_tp = self.current_params.get("take_profit_pct", 0.010)
-            if curr_tp < 0.015:
+            if curr_tp < 0.016:
                 candidates.append({
                     "param": "take_profit_pct",
                     "value": round(curr_tp + 0.002, 3),
-                    "hypothesis": "Increasing take profit target widens gain-to-fee ratio above taker fee cost.",
+                    "hypothesis": "Widening take profit target increases gross gain above 0.11% taker fee friction.",
                 })
 
             curr_cd = self.current_params.get("cooldown_seconds", 180.0)
-            if curr_cd < 300.0:
+            if curr_cd < 360.0:
                 candidates.append({
                     "param": "cooldown_seconds",
                     "value": curr_cd + 60.0,
                     "hypothesis": "Extending entry cooldown suppresses chop and high-frequency fee erosion.",
                 })
 
-            curr_trail = self.current_params.get("trailing_activation_pct", 0.005)
-            if curr_trail < 0.008:
+            curr_ratio = self.current_params.get("min_reward_to_cost_ratio", 2.5)
+            if curr_ratio < 3.5:
                 candidates.append({
-                    "param": "trailing_activation_pct",
-                    "value": round(curr_trail + 0.002, 3),
-                    "hypothesis": "Delaying trailing stop activation lets winners run before locking in profit.",
+                    "param": "min_reward_to_cost_ratio",
+                    "value": round(curr_ratio + 0.5, 1),
+                    "hypothesis": "Raising cost hurdle demands higher expected edge before committing capital.",
                 })
 
-        # If Low Win Rate -> test tighter stop loss or stronger trailing stop
+            curr_be_lock = self.current_params.get("breakeven_lock_pct", 0.0012)
+            if curr_be_lock < 0.0018:
+                candidates.append({
+                    "param": "breakeven_lock_pct",
+                    "value": round(curr_be_lock + 0.0003, 4),
+                    "hypothesis": "Advancing breakeven lock price preserves greater net margin after fees.",
+                })
+
+        # 2. Address Low Win Rate: Tighten stop loss, activate dynamic breakeven earlier
         if "LOW_WIN_RATE" in weakness_types:
+            curr_be_act = self.current_params.get("breakeven_activation_pct", 0.0025)
+            if curr_be_act > 0.0018:
+                candidates.append({
+                    "param": "breakeven_activation_pct",
+                    "value": round(curr_be_act - 0.0004, 4),
+                    "hypothesis": "Earlier breakeven activation converts retracing winners into protected fee exits.",
+                })
+
             curr_sl = self.current_params.get("stop_loss_pct", 0.004)
-            candidates.append({
-                "param": "stop_loss_pct",
-                "value": round(max(0.003, curr_sl - 0.0005), 4),
-                "hypothesis": "Tightening stop loss curtails tail drawdowns.",
-            })
+            if curr_sl > 0.003:
+                candidates.append({
+                    "param": "stop_loss_pct",
+                    "value": round(curr_sl - 0.0005, 4),
+                    "hypothesis": "Tightening stop loss curtails tail drawdowns.",
+                })
 
         return candidates
 
@@ -265,22 +332,40 @@ class ContinuousOptimizer:
         params: Dict[str, Any],
         candles: List[Dict[str, Any]],
         initial_equity: float = 10.0,
+        fee_mult: float = 1.0,
     ) -> Dict[str, Any]:
         """
         Fast discrete backtest of 100x XRPUSDT on 1-minute OHLCV candles.
-        Simulates entry, stop loss, take profit, trailing stop, and exact 0.11% round-trip taker fees.
+        Simulates:
+          - Stop Loss
+          - Dynamic Breakeven Stop (locks in fee coverage)
+          - Trailing Take-Profit
+          - Hard Take-Profit
+          - Transaction Cost Engine hurdle filter
+          - Exact taker fees scaled by fee_mult (default 1.0 = 0.11%, 1.5 = 0.165%)
         """
         if not candles:
-            return {"net_pnl": 0.0, "profit_factor": 0.0, "win_rate": 0.0, "max_drawdown_pct": 0.0, "total_trades": 0}
+            return {
+                "net_pnl": 0.0,
+                "profit_factor": 0.0,
+                "win_rate": 0.0,
+                "max_drawdown_pct": 0.0,
+                "total_trades": 0,
+                "gross_pnl": 0.0,
+                "total_fees": 0.0,
+            }
 
         tp_pct = params.get("take_profit_pct", 0.010)
         sl_pct = params.get("stop_loss_pct", 0.004)
         trail_act = params.get("trailing_activation_pct", 0.005)
         trail_dist = params.get("trailing_distance_pct", 0.002)
+        be_act = params.get("breakeven_activation_pct", 0.0025)
+        be_lock = params.get("breakeven_lock_pct", 0.0012)
+        min_reward_ratio = params.get("min_reward_to_cost_ratio", 2.5)
         cooldown_bars = max(1, int(params.get("cooldown_seconds", 180.0) / 60.0))
 
         leverage = 100.0
-        fee_rate = 0.00055  # 0.055% taker per leg
+        fee_rate = 0.00055 * fee_mult  # Bybit 0.055% taker per leg * fee_mult
 
         equity = max(1.0, initial_equity)
         peak_equity = equity
@@ -309,20 +394,26 @@ class ContinuousOptimizer:
                 exit_reason = ""
 
                 if pos_side == "LONG":
-                    # Check Stop Loss
+                    # 1. Hard Stop Loss
                     if low <= entry_price * (1.0 - sl_pct):
                         exit_price = entry_price * (1.0 - sl_pct)
                         exit_reason = "STOP_LOSS"
-                    # Check Take Profit
-                    elif high >= entry_price * (1.0 + tp_pct):
-                        exit_price = entry_price * (1.0 + tp_pct)
-                        exit_reason = "TAKE_PROFIT"
-                    # Check Trailing Stop
+                    # 2. Trailing Take-Profit
                     elif (highest_price - entry_price) / entry_price >= trail_act:
                         trail_level = highest_price * (1.0 - trail_dist)
                         if low <= trail_level:
                             exit_price = trail_level
                             exit_reason = "TRAILING_STOP"
+                    # 3. Dynamic Breakeven Stop
+                    elif (highest_price - entry_price) / entry_price >= be_act:
+                        be_stop = entry_price * (1.0 + be_lock)
+                        if low <= be_stop:
+                            exit_price = be_stop
+                            exit_reason = "BREAKEVEN_STOP"
+                    # 4. Hard Take Profit
+                    elif high >= entry_price * (1.0 + tp_pct):
+                        exit_price = entry_price * (1.0 + tp_pct)
+                        exit_reason = "TAKE_PROFIT"
 
                     if exit_price > 0:
                         gross_pnl = (exit_price - entry_price) * pos_size
@@ -332,26 +423,37 @@ class ContinuousOptimizer:
                         peak_equity = max(peak_equity, equity)
                         dd = (peak_equity - equity) / peak_equity * 100.0
                         max_dd = max(max_dd, dd)
-                        net_trades.append({"net_pnl": net_pnl, "fee": fee, "reason": exit_reason})
+                        net_trades.append({
+                            "net_pnl": net_pnl,
+                            "gross_pnl": gross_pnl,
+                            "fee": fee,
+                            "reason": exit_reason,
+                        })
                         in_pos = False
                         pos_side = "FLAT"
                         bars_since_trade = 0
 
                 elif pos_side == "SHORT":
-                    # Check Stop Loss
+                    # 1. Hard Stop Loss
                     if high >= entry_price * (1.0 + sl_pct):
                         exit_price = entry_price * (1.0 + sl_pct)
                         exit_reason = "STOP_LOSS"
-                    # Check Take Profit
-                    elif low <= entry_price * (1.0 - tp_pct):
-                        exit_price = entry_price * (1.0 - tp_pct)
-                        exit_reason = "TAKE_PROFIT"
-                    # Check Trailing Stop
+                    # 2. Trailing Take-Profit
                     elif (entry_price - lowest_price) / entry_price >= trail_act:
                         trail_level = lowest_price * (1.0 + trail_dist)
                         if high >= trail_level:
                             exit_price = trail_level
                             exit_reason = "TRAILING_STOP"
+                    # 3. Dynamic Breakeven Stop
+                    elif (entry_price - lowest_price) / entry_price >= be_act:
+                        be_stop = entry_price * (1.0 - be_lock)
+                        if high >= be_stop:
+                            exit_price = be_stop
+                            exit_reason = "BREAKEVEN_STOP"
+                    # 4. Hard Take Profit
+                    elif low <= entry_price * (1.0 - tp_pct):
+                        exit_price = entry_price * (1.0 - tp_pct)
+                        exit_reason = "TAKE_PROFIT"
 
                     if exit_price > 0:
                         gross_pnl = (entry_price - exit_price) * pos_size
@@ -361,34 +463,50 @@ class ContinuousOptimizer:
                         peak_equity = max(peak_equity, equity)
                         dd = (peak_equity - equity) / peak_equity * 100.0
                         max_dd = max(max_dd, dd)
-                        net_trades.append({"net_pnl": net_pnl, "fee": fee, "reason": exit_reason})
+                        net_trades.append({
+                            "net_pnl": net_pnl,
+                            "gross_pnl": gross_pnl,
+                            "fee": fee,
+                            "reason": exit_reason,
+                        })
                         in_pos = False
                         pos_side = "FLAT"
                         bars_since_trade = 0
 
-            # Signal evaluation on flat (simple moving momentum breakout proxy for neural trend)
+            # Signal evaluation on flat
             elif bars_since_trade >= cooldown_bars and i >= 5:
                 prev_close = float(candles[i - 5].get("close", close))
                 momentum = (close - prev_close) / prev_close if prev_close > 0 else 0.0
 
-                # Sizing: ~40% margin deployment
-                usable_margin = equity * 0.40
-                pos_size = (usable_margin * leverage) / close if close > 0 else 0.0
+                # Compute rolling volatility (std dev of 5-bar close returns)
+                sub_closes = [float(candles[j].get("close", close)) for j in range(i - 5, i + 1)]
+                returns = [
+                    (sub_closes[k] - sub_closes[k - 1]) / sub_closes[k - 1]
+                    for k in range(1, len(sub_closes))
+                    if sub_closes[k - 1] > 0
+                ]
+                vol_pct = (sum(r * r for r in returns) / len(returns)) ** 0.5 if returns else 0.001
 
-                if momentum > 0.0008:
-                    in_pos = True
-                    pos_side = "LONG"
-                    entry_price = close
-                    highest_price = high
-                    lowest_price = low
-                elif momentum < -0.0008:
-                    in_pos = True
-                    pos_side = "SHORT"
-                    entry_price = close
-                    highest_price = high
-                    lowest_price = low
+                # Cost hurdle check: volatility must overcome round-trip friction * hurdle ratio
+                total_friction_pct = (fee_rate * 2.0) + 0.0003  # fees + 3 bps spread/slippage
+                if vol_pct >= total_friction_pct * min_reward_ratio:
+                    usable_margin = equity * 0.40
+                    pos_size = (usable_margin * leverage) / close if close > 0 else 0.0
 
-        # Compute summary metrics
+                    if momentum > 0.0008:
+                        in_pos = True
+                        pos_side = "LONG"
+                        entry_price = close
+                        highest_price = high
+                        lowest_price = low
+                    elif momentum < -0.0008:
+                        in_pos = True
+                        pos_side = "SHORT"
+                        entry_price = close
+                        highest_price = high
+                        lowest_price = low
+
+        # Summary performance metrics
         wins = [t for t in net_trades if t["net_pnl"] > 0]
         losses = [t for t in net_trades if t["net_pnl"] <= 0]
         total_gains = sum(t["net_pnl"] for t in wins)
@@ -396,14 +514,67 @@ class ContinuousOptimizer:
         profit_factor = (total_gains / total_losses) if total_losses > 0 else (99.0 if total_gains > 0 else 0.0)
         win_rate = (len(wins) / len(net_trades) * 100.0) if net_trades else 0.0
         net_pnl = sum(t["net_pnl"] for t in net_trades)
+        gross_pnl = sum(t.get("gross_pnl", 0.0) for t in net_trades)
+        total_fees = sum(t.get("fee", 0.0) for t in net_trades)
 
         return {
             "total_trades": len(net_trades),
             "net_pnl": net_pnl,
+            "gross_pnl": gross_pnl,
+            "total_fees": total_fees,
             "profit_factor": profit_factor,
             "win_rate": win_rate,
             "max_drawdown_pct": max_dd,
         }
+
+    def validate_candidate_walk_forward(
+        self,
+        base_is: Dict[str, Any],
+        cand_is: Dict[str, Any],
+        base_oos: Dict[str, Any],
+        cand_oos: Dict[str, Any],
+        base_stress: Dict[str, Any],
+        cand_stress: Dict[str, Any],
+    ) -> Tuple[bool, Optional[str]]:
+        """
+        Rigorous Walk-Forward Validation Gate:
+        Rejects candidate if:
+          1. Out-of-sample produced 0 trades.
+          2. In-sample Net PnL is worse than baseline IS.
+          3. Out-of-sample Net PnL is worse than baseline OOS.
+          4. Out-of-sample Profit Factor is < 1.20 and <= baseline OOS PF.
+          5. Out-of-sample Max Drawdown exceeds baseline OOS DD by > 2.0%.
+          6. Under 1.5x fee stress test, candidate Net PnL is worse than baseline stress test.
+        """
+        if cand_oos.get("total_trades", 0) == 0:
+            return False, "Candidate produced 0 trades in Out-of-Sample evaluation"
+
+        cand_is_pnl = cand_is.get("net_pnl", 0.0)
+        base_is_pnl = base_is.get("net_pnl", 0.0)
+        if cand_is_pnl < base_is_pnl:
+            return False, f"In-Sample Net PnL (${cand_is_pnl:.4f}) failed to beat baseline (${base_is_pnl:.4f})"
+
+        cand_oos_pnl = cand_oos.get("net_pnl", 0.0)
+        base_oos_pnl = base_oos.get("net_pnl", 0.0)
+        if cand_oos_pnl < base_oos_pnl:
+            return False, f"Out-of-Sample Net PnL (${cand_oos_pnl:.4f}) failed to beat baseline (${base_oos_pnl:.4f})"
+
+        cand_oos_pf = cand_oos.get("profit_factor", 0.0)
+        base_oos_pf = base_oos.get("profit_factor", 0.0)
+        if cand_oos_pf < 1.20 and cand_oos_pf <= base_oos_pf:
+            return False, f"Out-of-Sample PF ({cand_oos_pf:.2f}) < 1.20 and not improving baseline ({base_oos_pf:.2f})"
+
+        cand_oos_dd = cand_oos.get("max_drawdown_pct", 0.0)
+        base_oos_dd = base_oos.get("max_drawdown_pct", 0.0)
+        if cand_oos_dd > base_oos_dd + 2.0:
+            return False, f"Out-of-Sample Max DD increased ({cand_oos_dd:.1f}% vs baseline {base_oos_dd:.1f}%)"
+
+        cand_stress_pnl = cand_stress.get("net_pnl", 0.0)
+        base_stress_pnl = base_stress.get("net_pnl", 0.0)
+        if cand_stress_pnl < base_stress_pnl:
+            return False, f"1.5x Fee Stress Net PnL (${cand_stress_pnl:.4f}) degraded below baseline (${base_stress_pnl:.4f})"
+
+        return True, None
 
     def validate_candidate(
         self,
@@ -411,11 +582,12 @@ class ContinuousOptimizer:
         candidate: Dict[str, Any],
     ) -> Tuple[bool, Optional[str]]:
         """
-        Validation Gate:
+        Standard Candidate Validation Gate:
         Rejects candidate if:
-          1. Profit Factor < 1.25 (minimum threshold) or less than baseline.
-          2. Net PnL is worse than baseline.
-          3. Max Drawdown exceeds baseline by > 2.0%.
+          1. Candidate produced 0 trades.
+          2. Profit Factor < 1.25 and not improving over baseline.
+          3. Net PnL is worse than baseline.
+          4. Max Drawdown exceeds baseline by > 2.0%.
         """
         cand_pf = candidate.get("profit_factor", 0.0)
         base_pf = baseline.get("profit_factor", 0.0)
@@ -438,12 +610,22 @@ class ContinuousOptimizer:
 
         return True, None
 
-    def _log_audit(self, record: Dict[str, Any]) -> None:
+    def _log_improvement(self, record: Dict[str, Any]) -> None:
+        """Appends experiment record to dual ledgers: improvement_ledger.jsonl and optimization_audit.jsonl."""
         try:
             self.run_dir.mkdir(parents=True, exist_ok=True)
+            line = json.dumps(record) + "\n"
+
+            # Primary: Improvement Ledger
+            with self.improvement_ledger.open("a") as f:
+                f.write(line)
+                f.flush()
+                os.fsync(f.fileno())
+
+            # Secondary: Optimization Audit
             with self.audit_log.open("a") as f:
-                f.write(json.dumps(record) + "\n")
+                f.write(line)
                 f.flush()
                 os.fsync(f.fileno())
         except Exception as e:
-            logger.error("Failed to write optimization audit: %s", e)
+            logger.error("Failed to write improvement ledger: %s", e)

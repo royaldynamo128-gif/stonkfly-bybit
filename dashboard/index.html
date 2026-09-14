@@ -215,16 +215,16 @@ body.staged #flyCard .flyframe{width:100%;height:100%}
     <div id="statEntryMargin" style="font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px;">$0.00 / $0.00</div>
   </div>
   <div class="card" style="padding: 9px 11px; border-color: var(--line);">
-    <div style="color: var(--mute); font-size: 11px; text-transform: uppercase; font-weight: 600;">Exposure (Notional)</div>
-    <div id="statExposure" style="font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px;">$0.00</div>
+    <div style="color: var(--mute); font-size: 11px; text-transform: uppercase; font-weight: 600;">Avail / Deployed Margin</div>
+    <div id="statExposure" style="font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px;">$0.00 / $0.00</div>
   </div>
   <div class="card" style="padding: 9px 11px; border-color: var(--line);">
-    <div style="color: var(--mute); font-size: 11px; text-transform: uppercase; font-weight: 600;">Unrealized PnL</div>
-    <div id="statUnrealizedPnl" style="font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px;">$0.00</div>
+    <div style="color: var(--mute); font-size: 11px; text-transform: uppercase; font-weight: 600;">Capital Utilization</div>
+    <div id="statCapitalUtil" style="font-size: 15px; font-weight: 800; color: var(--cyan); margin-top: 2px;">0.0%</div>
   </div>
   <div class="card" style="padding: 9px 11px; border-color: var(--line);">
     <div style="color: var(--mute); font-size: 11px; text-transform: uppercase; font-weight: 600;">Realized PnL / Equity</div>
-    <div id="statRealizedEquity" style="font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px;">$0.00 / $1000</div>
+    <div id="statRealizedEquity" style="font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px;">$0.00 / $10.00</div>
   </div>
 
   <!-- Row 3: Performance & Risk -->
@@ -261,6 +261,24 @@ body.staged #flyCard .flyframe{width:100%;height:100%}
   <div class="card" style="padding: 9px 11px; border-color: var(--line);">
     <div style="color: var(--mute); font-size: 11px; text-transform: uppercase; font-weight: 600;">API Health / Engine</div>
     <div id="statApiEngine" style="font-size: 13px; font-weight: 700; color: var(--buy); margin-top: 2px;">CONNECTED / ACTIVE</div>
+  </div>
+
+  <!-- Row 5: Financial Cost Decomposition & Hurdle Tracking -->
+  <div class="card" style="padding: 9px 11px; border-color: var(--line);">
+    <div style="color: var(--mute); font-size: 11px; text-transform: uppercase; font-weight: 600;">Gross Trading PnL</div>
+    <div id="statGrossPnl" style="font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px;">$0.0000</div>
+  </div>
+  <div class="card" style="padding: 9px 11px; border-color: var(--line);">
+    <div style="color: var(--mute); font-size: 11px; text-transform: uppercase; font-weight: 600;">Cumulative Taker Fees</div>
+    <div id="statCumulativeFees" style="font-size: 15px; font-weight: 800; color: var(--sell); margin-top: 2px;">$0.0000</div>
+  </div>
+  <div class="card" style="padding: 9px 11px; border-color: var(--line);">
+    <div style="color: var(--mute); font-size: 11px; text-transform: uppercase; font-weight: 600;">Net Realized PnL</div>
+    <div id="statNetPnl" style="font-size: 15px; font-weight: 800; color: var(--text); margin-top: 2px;">$0.0000</div>
+  </div>
+  <div class="card" style="padding: 9px 11px; border-color: var(--line);">
+    <div style="color: var(--mute); font-size: 11px; text-transform: uppercase; font-weight: 600;">Fee Drag / Profit Factor</div>
+    <div id="statFeeDrag" style="font-size: 15px; font-weight: 800; color: var(--cyan); margin-top: 2px;">0.0% / 0.00</div>
   </div>
 </div>
 
@@ -363,6 +381,27 @@ body.staged #flyCard .flyframe{width:100%;height:100%}
   <div class="card"><h2><span aria-hidden="true">🧬</span> Synaptic Plasticity</h2><p class="sub">Purple: Modified KC→MBON synapses (total 7,835); Cyan: Mean efficacy (1.0 = baseline)</p><div id="cMem"></div></div>
   <div class="card"><h2><span aria-hidden="true">🗺</span> Mean Firing Rate by Region</h2><p class="sub">Previous 0.5s tick: mean Hz per neuron</p><div class="scbars" id="scbars"></div></div>
   <div class="card"><h2><span aria-hidden="true">⚖</span> Synaptic Weight Distribution</h2><p class="sub">7,835 KC→MBON07/11 synapses; 1.0 = baseline, &lt;1 = depressed by dopamine</p><div id="cHist"></div></div>
+</div>
+
+<div class="grid" style="margin-top: 16px;">
+  <div class="col">
+    <div class="card" id="bugLedgerCard">
+      <h2><span aria-hidden="true">🛠</span> Autonomous Bug & Problem Ledger</h2>
+      <p class="sub">Structured record of runtime anomalies, pipeline checks, root causes, and self-healing verifications.</p>
+      <div id="bugLedgerList" style="max-height: 260px; overflow-y: auto; font-size: 12px; font-family: monospace; line-height: 1.6; background: rgba(0,0,0,0.25); border-radius: 6px; padding: 10px; border: 1px solid var(--line);">
+        <div style="color: var(--mute);">Loading bug ledger…</div>
+      </div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="card" id="improvementLedgerCard">
+      <h2><span aria-hidden="true">🔬</span> Research & Walk-Forward Improvement Experiments</h2>
+      <p class="sub">Continuous 70/30 In-Sample/Out-of-Sample backtesting with 1.5× fee stress testing.</p>
+      <div id="improvementLedgerList" style="max-height: 260px; overflow-y: auto; font-size: 12px; font-family: monospace; line-height: 1.6; background: rgba(0,0,0,0.25); border-radius: 6px; padding: 10px; border: 1px solid var(--line);">
+        <div style="color: var(--mute);">Loading research experiments…</div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <p class="foot">
@@ -956,15 +995,17 @@ function drawPanels(){
     if ($('#statEntryMargin')) {
       $('#statEntryMargin').textContent = `$${(+s.entry_price || 0).toFixed(4)} / $${(+s.margin || 0).toFixed(2)}`;
     }
-    if ($('#statExposure')) $('#statExposure').textContent = `$${(+s.exposure || 0).toFixed(2)}`;
-    if ($('#statUnrealizedPnl')) {
-      const up = +s.unrealized_pnl || 0;
-      $('#statUnrealizedPnl').textContent = (up >= 0 ? '+' : '') + '$' + up.toFixed(4);
-      $('#statUnrealizedPnl').style.color = up > 0 ? 'var(--buy)' : up < 0 ? 'var(--sell)' : 'var(--mute)';
+    if ($('#statExposure')) {
+      const avail = (+s.available_balance || +s.demo_balance || 0).toFixed(2);
+      const dep = (+s.deployed_margin || +s.margin || 0).toFixed(2);
+      $('#statExposure').textContent = `$${avail} / $${dep}`;
+    }
+    if ($('#statCapitalUtil')) {
+      $('#statCapitalUtil').textContent = s.capital_utilization || '0.0%';
     }
     if ($('#statRealizedEquity')) {
       const rp = +s.realized_pnl || 0;
-      $('#statRealizedEquity').textContent = `${(rp >= 0 ? '+' : '')}$${rp.toFixed(4)} / $${(+s.demo_equity || 1000).toFixed(2)}`;
+      $('#statRealizedEquity').textContent = `${(rp >= 0 ? '+' : '')}$${rp.toFixed(4)} / $${(+s.demo_equity || 10).toFixed(2)}`;
     }
     if ($('#statTradesWinRate')) $('#statTradesWinRate').textContent = s.total_trades + ' (' + s.win_rate + ')';
     if ($('#statDrawdown')) $('#statDrawdown').textContent = s.max_drawdown;
@@ -987,9 +1028,55 @@ function drawPanels(){
       $('#statApiEngine').textContent = `${s.api_health.includes('BLOCKED') ? 'BLOCKED' : 'CONNECTED'} / ${s.trading_engine}`;
       $('#statApiEngine').style.color = s.api_health.includes('BLOCKED') ? 'var(--sell)' : 'var(--buy)';
     }
-    if ($('#bannerApiHealth')) {
-      $('#bannerApiHealth').textContent = `API: ${s.api_health}`;
-      $('#bannerApiHealth').style.background = s.api_health.includes('BLOCKED') ? 'rgba(239, 68, 68, 0.8)' : 'rgba(34, 197, 94, 0.4)';
+    if ($('#statGrossPnl')) {
+      const gp = +s.gross_pnl || 0;
+      $('#statGrossPnl').textContent = `${gp >= 0 ? '+' : ''}$${gp.toFixed(4)}`;
+      $('#statGrossPnl').style.color = gp >= 0 ? 'var(--buy)' : 'var(--sell)';
+    }
+    if ($('#statCumulativeFees')) {
+      $('#statCumulativeFees').textContent = `$${(+s.cumulative_fees || 0).toFixed(4)}`;
+    }
+    if ($('#statNetPnl')) {
+      const np = +s.net_pnl || 0;
+      $('#statNetPnl').textContent = `${np >= 0 ? '+' : ''}$${np.toFixed(4)}`;
+      $('#statNetPnl').style.color = np >= 0 ? 'var(--buy)' : 'var(--sell)';
+    }
+    if ($('#statFeeDrag')) {
+      $('#statFeeDrag').textContent = `${s.fee_drag_pct || '0.0%'} / ${s.profit_factor || '0.00'}`;
+    }
+
+    if ($('#bugLedgerList') && STATE && STATE.bug_ledger) {
+      const bugs = STATE.bug_ledger;
+      if (bugs.length === 0) {
+        $('#bugLedgerList').innerHTML = '<div style="color: var(--mute);">Zero bugs / anomalies detected. Pipeline 100% healthy.</div>';
+      } else {
+        $('#bugLedgerList').innerHTML = bugs.slice(-6).reverse().map(b => `
+          <div style="padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.06);">
+            <span style="color: var(--mute); font-size: 10px;">${b.timestamp_iso || 'Recent'}</span>
+            <span style="color: var(--hot); font-weight: 700;">[${b.stage || 'Pipeline'}]</span>
+            <span>${b.symptom || ''}</span>
+            <span style="color: var(--sell); font-size: 11px;">→ ${b.root_cause || ''}</span>
+            ${b.verified ? '<span style="color: var(--buy); font-size: 10px;">[VERIFIED]</span>' : ''}
+          </div>
+        `).join('');
+      }
+    }
+
+    if ($('#improvementLedgerList') && STATE && STATE.improvement_ledger) {
+      const imps = STATE.improvement_ledger;
+      if (imps.length === 0) {
+        $('#improvementLedgerList').innerHTML = '<div style="color: var(--mute);">Continuous optimizer evaluating 70/30 walk-forward candidates…</div>';
+      } else {
+        $('#improvementLedgerList').innerHTML = imps.slice(-6).reverse().map(m => `
+          <div style="padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.06);">
+            <span style="color: var(--mute); font-size: 10px;">${m.timestamp_iso || 'Recent'}</span>
+            <strong style="color: var(--cyan);">${m.target_parameter}</strong>: ${m.baseline_value} → <strong>${m.proposed_value}</strong>
+            <span style="color: ${m.validation_status === 'APPROVED' ? 'var(--buy)' : 'var(--sell)'}; font-weight: 700;">[${m.validation_status}]</span>
+            <span style="font-size: 11px; color: var(--mute);">${m.rejection_reason || 'Validated on OOS'}</span>
+            ${m.deployed ? '<span style="background: var(--buy); color: #000; padding: 1px 4px; border-radius: 3px; font-size: 9px; font-weight: bold;">ACTIVE</span>' : ''}
+          </div>
+        `).join('');
+      }
     }
   }
 

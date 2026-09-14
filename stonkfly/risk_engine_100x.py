@@ -17,6 +17,8 @@ import logging
 import time
 from typing import Any, Dict, Optional, Tuple
 
+from .cost_engine import CostEngine
+
 logger = logging.getLogger("stonkfly.risk_100x")
 
 
@@ -36,6 +38,8 @@ class RiskEngine100x:
         take_profit_pct: float = 0.010,      # 1.0% price move = 100% margin gain (>9:1 profit-to-fee ratio)
         trailing_activation_pct: float = 0.005, # Activate trailing stop at +0.5% gain
         trailing_distance_pct: float = 0.002,   # Trail peak by 0.2%
+        breakeven_activation_pct: float = 0.0025, # +0.25% gain triggers breakeven stop
+        breakeven_lock_pct: float = 0.0012,       # Locks in +0.12% net profit (guarantees fee coverage)
         liq_distance_buffer: float = 0.001,     # Emergency exit if within 0.1% of liq price (catastrophic safeguard)
         cooldown_seconds: float = 180.0,        # Minimum 180s (3m) between standard entries to stop churn
         loss_streak_threshold: int = 3,         # 3 losses trigger extended cooldown
@@ -49,10 +53,13 @@ class RiskEngine100x:
         self.take_profit_pct = take_profit_pct
         self.trailing_activation_pct = trailing_activation_pct
         self.trailing_distance_pct = trailing_distance_pct
+        self.breakeven_activation_pct = breakeven_activation_pct
+        self.breakeven_lock_pct = breakeven_lock_pct
         self.liq_distance_buffer = liq_distance_buffer
         self.cooldown_seconds = cooldown_seconds
         self.loss_streak_threshold = loss_streak_threshold
         self.loss_streak_cooldown_seconds = loss_streak_cooldown_seconds
+        self.cost_engine = CostEngine()
 
         # Capital Allocation & Exchange Constraints
         self.allocation_fraction: float = 0.85  # Usable fraction of available balance (15% safety buffer)
@@ -92,13 +99,21 @@ class RiskEngine100x:
             self.trailing_activation_pct = float(params["trailing_activation_pct"])
         if "trailing_distance_pct" in params and params["trailing_distance_pct"] > 0:
             self.trailing_distance_pct = float(params["trailing_distance_pct"])
+        if "breakeven_activation_pct" in params and params["breakeven_activation_pct"] > 0:
+            self.breakeven_activation_pct = float(params["breakeven_activation_pct"])
+        if "breakeven_lock_pct" in params and params["breakeven_lock_pct"] > 0:
+            self.breakeven_lock_pct = float(params["breakeven_lock_pct"])
+        if "min_reward_to_cost_ratio" in params and params["min_reward_to_cost_ratio"] > 0:
+            self.cost_engine.min_reward_to_cost_ratio = float(params["min_reward_to_cost_ratio"])
         if "cooldown_seconds" in params and params["cooldown_seconds"] > 0:
             self.cooldown_seconds = float(params["cooldown_seconds"])
         logger.info(
-            "RiskEngine100x reloaded parameters: TP=%.2f%%, SL=%.2f%%, TrailAct=%.2f%%, Cooldown=%.0fs",
+            "RiskEngine100x reloaded parameters: TP=%.2f%%, SL=%.2f%%, TrailAct=%.2f%%, BEAct=%.2f%%, BELock=%.2f%%, Cooldown=%.0fs",
             self.take_profit_pct * 100,
             self.stop_loss_pct * 100,
             self.trailing_activation_pct * 100,
+            self.breakeven_activation_pct * 100,
+            self.breakeven_lock_pct * 100,
             self.cooldown_seconds,
         )
 
@@ -199,6 +214,7 @@ class RiskEngine100x:
         current_price: float,
         mark_price: float,
         now: float,
+        features: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Evaluates risk gates and determines the final execution action.
@@ -225,7 +241,7 @@ class RiskEngine100x:
                     "reason": f"Emergency liquidation guard triggered (distance {liq_dist:.4%})",
                 }
 
-        # 2. POSITION RISK RULES: STOP-LOSS & TRAILING TAKE-PROFIT
+        # 2. POSITION RISK RULES: STOP-LOSS, BREAKEVEN STOP, TRAILING TAKE-PROFIT
         if self.side == "LONG":
             self.highest_price = max(self.highest_price, price)
             loss_dist = (self.entry_price - price) / self.entry_price
@@ -249,6 +265,17 @@ class RiskEngine100x:
                         "qty": self.size,
                         "reduce_only": True,
                         "reason": f"Trailing take-profit triggered (+{peak_gain:.2%} peak)",
+                    }
+            # Dynamic Breakeven Stop (locks in fee coverage once profit >= breakeven_activation_pct)
+            if peak_gain >= self.breakeven_activation_pct:
+                be_stop = self.entry_price * (1.0 + self.breakeven_lock_pct)
+                if price <= be_stop:
+                    return {
+                        "action": "BREAKEVEN_STOP",
+                        "side": "Sell",
+                        "qty": self.size,
+                        "reduce_only": True,
+                        "reason": f"Long Breakeven stop triggered (+{self.breakeven_lock_pct:.2%} locked after +{peak_gain:.2%} peak)",
                     }
             # Hard Take-Profit
             gain_dist = (price - self.entry_price) / self.entry_price
@@ -285,6 +312,17 @@ class RiskEngine100x:
                         "reduce_only": True,
                         "reason": f"Short trailing take-profit triggered (+{peak_gain:.2%} peak)",
                     }
+            # Dynamic Breakeven Stop (locks in fee coverage once profit >= breakeven_activation_pct)
+            if peak_gain >= self.breakeven_activation_pct:
+                be_stop = self.entry_price * (1.0 - self.breakeven_lock_pct)
+                if price >= be_stop:
+                    return {
+                        "action": "BREAKEVEN_STOP",
+                        "side": "Buy",
+                        "qty": self.size,
+                        "reduce_only": True,
+                        "reason": f"Short Breakeven stop triggered (+{self.breakeven_lock_pct:.2%} locked after +{peak_gain:.2%} peak)",
+                    }
             # Hard Take-Profit
             gain_dist = (self.entry_price - price) / self.entry_price
             if gain_dist >= self.take_profit_pct:
@@ -304,9 +342,28 @@ class RiskEngine100x:
         if now - self.last_trade_time < self.cooldown_seconds:
             return {"action": "HOLD", "reason": "Execution interval cooldown active"}
 
-        # 4. NEURAL DECISION TRANSLATION
+        # 4. COST HURDLE EVALUATION FOR NEW ENTRIES
+        cost_hurdle_veto = None
+        if features and brain_decision in ("BUY", "SELL"):
+            spread_bps = float(features.get("spread_bps", 1.0))
+            vol_pct = float(features.get("volatility_pct", features.get("volatility", 0.1) / 100.0))
+            imbalance = float(features.get("imbalance", 0.0))
+            regime = str(features.get("context_regime", "NEUTRAL"))
+            hurdle = self.cost_engine.evaluate_entry_hurdle(
+                price=price,
+                spread_bps=spread_bps,
+                volatility_pct=vol_pct,
+                imbalance=imbalance,
+                regime=regime,
+            )
+            if not hurdle.passed:
+                cost_hurdle_veto = f"Vetoed by CostEngine: {hurdle.reason}"
+
+        # 5. NEURAL DECISION TRANSLATION
         if brain_decision == "BUY":
             if self.side == "FLAT":
+                if cost_hurdle_veto:
+                    return {"action": "HOLD", "reason": cost_hurdle_veto}
                 sl = price * (1.0 - self.stop_loss_pct)
                 tp = price * (1.0 + self.take_profit_pct)
                 return {
@@ -329,6 +386,8 @@ class RiskEngine100x:
                 }
             elif self.side == "LONG":
                 # Add to long if exposure allows
+                if cost_hurdle_veto:
+                    return {"action": "HOLD", "reason": cost_hurdle_veto}
                 if self.size + self.base_order_qty <= self.max_exposure_qty:
                     return {
                         "action": "ADD_LONG",
@@ -341,6 +400,8 @@ class RiskEngine100x:
 
         elif brain_decision == "SELL":
             if self.side == "FLAT":
+                if cost_hurdle_veto:
+                    return {"action": "HOLD", "reason": cost_hurdle_veto}
                 sl = price * (1.0 + self.stop_loss_pct)
                 tp = price * (1.0 - self.take_profit_pct)
                 return {
@@ -363,6 +424,8 @@ class RiskEngine100x:
                 }
             elif self.side == "SHORT":
                 # Add to short if exposure allows
+                if cost_hurdle_veto:
+                    return {"action": "HOLD", "reason": cost_hurdle_veto}
                 if self.size + self.base_order_qty <= self.max_exposure_qty:
                     return {
                         "action": "ADD_SHORT",

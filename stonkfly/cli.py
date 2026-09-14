@@ -352,6 +352,7 @@ def main():
                     current_price=float(q.bid),
                     mark_price=mid_price,
                     now=time.time(),
+                    features=getattr(market, "last_features", None),
                 )
 
                 # 6. Bybit Demo Order Execution (Zero local fake substitution)
@@ -378,7 +379,10 @@ def main():
 
                         # Check if prior position was closed or reversed by this order
                         action_type = str(risk_action.get("action", ""))
-                        is_closing = action_type in ("STOP_LOSS", "TAKE_PROFIT", "TRAILING_PROFIT", "EXIT_TO_FLAT", "EMERGENCY_EXIT") or "REVERSE" in action_type
+                        is_closing = (
+                            action_type in ("STOP_LOSS", "TAKE_PROFIT", "TRAILING_PROFIT", "BREAKEVEN_STOP", "EXIT_TO_FLAT", "EMERGENCY_EXIT")
+                            or "REVERSE" in action_type
+                        )
                         if prev_pos_size > 0 and is_closing:
                             duration = now_ts - last_trade_time if last_trade_time > 0 else 30.0
                             if prev_pos_side == "LONG":

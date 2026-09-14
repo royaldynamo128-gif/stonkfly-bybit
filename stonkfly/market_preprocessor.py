@@ -50,7 +50,7 @@ class MarketPreprocessor:
         # Resample to 5m candles
         self.candles_5m = self._resample_klines(self.candles_1m, bucket_seconds=300)[-24:]
         # Resample to 15m candles
-        self.candles_5m = self._resample_klines(self.candles_1m, bucket_seconds=900)[-12:]
+        self.candles_15m = self._resample_klines(self.candles_1m, bucket_seconds=900)[-12:]
 
     def _resample_klines(self, klines: List[Dict[str, float]], bucket_seconds: int) -> List[Dict[str, float]]:
         buckets: Dict[int, List[Dict[str, float]]] = {}
@@ -114,7 +114,8 @@ class MarketPreprocessor:
         context: Dict[str, Any],
     ) -> Dict[str, Any]:
         """
-        Computes normalized technical and structural features for XRP.
+        Computes normalized technical and structural features for XRP, including
+        multi-timeframe trends, volatility estimation, and chop regime identification.
         """
         price = float(xrp_quote.get("last", 0.0) or xrp_quote.get("bid", 0.0))
         bid = float(xrp_quote.get("bid", price))
@@ -131,8 +132,19 @@ class MarketPreprocessor:
             volatility = float(np.std(returns)) * 100.0
             momentum_5m = float((closes[-1] - closes[max(0, len(closes) - 5)]) / closes[max(0, len(closes) - 5)]) * 100.0
         else:
-            volatility = 0.1
+            volatility = 0.10
             momentum_5m = 0.0
+
+        # Multi-timeframe trend analysis (1m, 5m, 15m)
+        trend_15m = 0.0
+        if self.candles_15m and len(self.candles_15m) > 1:
+            c15 = [c["close"] for c in self.candles_15m]
+            trend_15m = float((c15[-1] - c15[0]) / c15[0]) * 100.0
+
+        # Refine regime: detect low-volatility chop (where trading fees destroy scalps)
+        regime = context.get("regime", "NEUTRAL_CONSOLIDATION")
+        if regime == "NEUTRAL_CONSOLIDATION" and volatility < 0.15 and abs(momentum_5m) < 0.10:
+            regime = "LOW_VOLATILITY_CHOP"
 
         return {
             "price": price,
@@ -142,9 +154,11 @@ class MarketPreprocessor:
             "spread_bps": spread_bps,
             "imbalance": imbalance,
             "volatility": volatility,
+            "volatility_pct": volatility / 100.0,
             "momentum_5m": momentum_5m,
+            "trend_15m": trend_15m,
             "context_bias": context.get("macro_bias", 0.0),
-            "context_regime": context.get("regime", "NEUTRAL_CONSOLIDATION"),
+            "context_regime": regime,
         }
 
     def evaluate_gate(self, features: Dict[str, Any], now: float) -> Tuple[bool, float]:

@@ -235,17 +235,38 @@ def trade_pnl():
     return out
 
 
+def read_jsonl_tail(path: Path, limit: int = 50) -> list:
+    if not path.exists():
+        return []
+    try:
+        lines = path.read_text().strip().splitlines()
+        result = []
+        for line in lines[-limit:]:
+            if line.strip():
+                try:
+                    result.append(json.loads(line))
+                except Exception:
+                    pass
+        return result
+    except Exception:
+        return []
+
+
 def state():
     events = []
-    pnl = trade_pnl()
-    path = RUN / "events.jsonl"
-    if path.exists():
-        for line in path.read_text().splitlines()[-400:]:
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
+    pnl = {}
+    if (RUN / "events.jsonl").exists():
+        try:
+            lines = (RUN / "events.jsonl").read_text().splitlines()
+        except Exception:
+            lines = []
+        for line in lines[-200:]:
+            if not line.strip():
                 continue
+            r = json.loads(line)
             nr = r["neural"]
+            if r.get("realized_pnl_usdc") is not None:
+                pnl[f"{r['execution'].get('base')}|{r['execution'].get('quote')}"] = float(r["realized_pnl_usdc"])
             events.append(
                 {
                     "tick": r["tick"],
@@ -305,6 +326,20 @@ def state():
         except Exception:
             pass
 
+    telem = {}
+    if (RUN / "telemetry.json").exists():
+        try:
+            telem = json.loads((RUN / "telemetry.json").read_text())
+        except Exception:
+            pass
+
+    active_params = {}
+    if (RUN / "active_parameters.json").exists():
+        try:
+            active_params = json.loads((RUN / "active_parameters.json").read_text())
+        except Exception:
+            pass
+
     symbol = latest_data.get("product", latest_event.get("product", "XRPUSDT"))
     xrp_price = str(latest_data.get("quote", {}).get("bid", latest_event.get("bid", "0")))
     pos_info = latest_data.get("position", {})
@@ -320,6 +355,13 @@ def state():
     unreal_pnl = str(pos_info.get("unrealized_pnl", "0"))
     real_pnl = str(pos_info.get("realized_pnl", f"{realized_pnl:+.4f}"))
 
+    fin = telem.get("financial", {})
+    gross_pnl_val = float(fin.get("realized_pnl_usdt", realized_pnl) or 0.0)
+    cum_fees_val = float(fin.get("cumulative_fees_usdt", perf_info.get("cumulative_fees", 0.0)) or 0.0)
+    net_pnl_val = float(fin.get("net_realized_pnl_usdt", gross_pnl_val - cum_fees_val) or (gross_pnl_val - cum_fees_val))
+    fee_drag_pct = (cum_fees_val / max(0.01, abs(gross_pnl_val) + cum_fees_val)) * 100.0 if (abs(gross_pnl_val) + cum_fees_val) > 0 else 0.0
+
+    capital_info = latest_data.get("capital", {})
     stats = {
         "environment": "BYBIT DEMO",
         "domain": "api-demo.bybit.com",
@@ -335,8 +377,20 @@ def state():
         "exposure": exposure_val,
         "unrealized_pnl": unreal_pnl,
         "realized_pnl": real_pnl,
+        "gross_pnl": f"{gross_pnl_val:+.4f}",
+        "cumulative_fees": f"{cum_fees_val:.4f}",
+        "net_pnl": f"{net_pnl_val:+.4f}",
+        "fee_drag_pct": f"{fee_drag_pct:.1f}%",
+        "profit_factor": str(fin.get("profit_factor", "0.00")),
+        "risk_adjusted_return": str(fin.get("risk_adjusted_return", "0.00")),
         "demo_equity": str(perf_info.get("equity", f"{current_equity:.4f}")),
-        "demo_balance": str(cash),
+        "demo_balance": str(capital_info.get("available_balance", cash)),
+        "available_balance": str(capital_info.get("available_balance", cash)),
+        "deployed_margin": str(capital_info.get("deployed_margin", margin_val)),
+        "capital_utilization": str(capital_info.get("utilization_pct", "0.0%")),
+        "cumulative_fees": str(perf_info.get("cumulative_fees", "0.0000")),
+        "base_order_qty": str(capital_info.get("base_order_qty", "0.0")),
+        "max_exposure_qty": str(capital_info.get("max_exposure_qty", "0.0")),
         "win_rate": str(perf_info.get("win_rate", f"{win_rate:.1f}%")),
         "max_drawdown": str(perf_info.get("drawdown", f"{max_dd * 100:.2f}%")),
         "total_trades": perf_info.get("total_trades", total_trades),
@@ -351,6 +405,7 @@ def state():
         "trading_engine": latest_data.get("trading_engine", "ACTIVE_RUNNING"),
         "current_position": f"{pos_side} {pos_size} {symbol}",
         "total_pnl": real_pnl,
+        "active_parameters": active_params,
     }
 
     cp = checkpoint()
@@ -365,6 +420,8 @@ def state():
         "checkpoint": None
         if cp is None
         else {k: cp[k] for k in ["luminance", "r8_light", "efficacy_hist", "efficacy_edges", "brain_ms", "mtime"]},
+        "bug_ledger": read_jsonl_tail(RUN / "bug_ledger.jsonl", 30),
+        "improvement_ledger": read_jsonl_tail(RUN / "improvement_ledger.jsonl", 30),
     }
 
 
@@ -427,6 +484,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(TYPE.tobytes(), "application/octet-stream", True)
         if route == "/state.json":
             return self.send(json.dumps(state()).encode(), "application/json")
+        if route == "/bug_ledger.json":
+            return self.send(json.dumps(read_jsonl_tail(RUN / "bug_ledger.jsonl", 50)).encode(), "application/json")
+        if route == "/improvement_ledger.json":
+            return self.send(json.dumps(read_jsonl_tail(RUN / "improvement_ledger.jsonl", 50)).encode(), "application/json")
         if route == "/counts.bin":
             cp = checkpoint()
             return self.send(cp["counts"] if cp else b"", "application/octet-stream")
