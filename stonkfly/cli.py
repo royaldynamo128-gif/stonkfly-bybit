@@ -557,8 +557,6 @@ def main():
                         trend_state = trend_monitor.refresh()
                     except Exception as e_tr:
                         logger.warning("Trend refresh note: %s", e_tr)
-                if trend_state and features is not None:
-                    features = {**features, "trend_stop_frac": trend_state.get("stop_frac", 0.0)}
 
                 # 7. Cortex entry-quality gate (veto-only; never creates trades)
                 features = getattr(market, "last_features", None)
