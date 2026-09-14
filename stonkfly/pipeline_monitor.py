@@ -77,8 +77,8 @@ class PipelineMonitor:
         if bid <= 0 or ask <= 0:
             s1 = StageStatus(1, "Market Data", "FAIL", f"bid={bid}, ask={ask}", "Invalid quote price <= 0")
             bugs_found.append(self._record_bug(1, "Market Data", "Quote <= 0", "WebSocket ticker stream invalid"))
-        elif quote_age > 20.0:
-            s1 = StageStatus(1, "Market Data", "WARN", f"age={quote_age:.1f}s", "WebSocket quote stale > 20s")
+        elif quote_age > 35.0:
+            s1 = StageStatus(1, "Market Data", "WARN", f"age={quote_age:.1f}s", "WebSocket quote stale > 35s")
             bugs_found.append(self._record_bug(1, "Market Data", f"Quote age {quote_age:.1f}s", "WebSocket stream lag"))
         else:
             spread_bps = ((ask - bid) / bid) * 10000 if bid > 0 else 0
