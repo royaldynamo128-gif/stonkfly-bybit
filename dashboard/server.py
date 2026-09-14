@@ -353,13 +353,23 @@ def state():
     margin_val = str(pos_info.get("margin", "0"))
     exposure_val = str(pos_info.get("exposure", "0"))
     unreal_pnl = str(pos_info.get("unrealized_pnl", "0"))
-    real_pnl = str(pos_info.get("realized_pnl", f"{realized_pnl:+.4f}"))
+    raw_pnl = pos_info.get("realized_pnl", realized_pnl)
+    try:
+        real_pnl = f"{float(raw_pnl):+.4f}"
+    except (ValueError, TypeError):
+        real_pnl = str(raw_pnl)
 
     fin = telem.get("financial", {})
     cum_fees_val = float(perf_info.get("cumulative_fees", fin.get("cumulative_fees_usdt", 0.0)) or 0.0)
     net_pnl_val = float(perf_info.get("net_pnl", fin.get("net_realized_pnl_usdt", 0.0)) or 0.0)
     gross_pnl_val = float(perf_info.get("gross_profit", 0.0) or 0.0)
     fee_drag_pct = (cum_fees_val / max(0.01, abs(gross_pnl_val) + cum_fees_val)) * 100.0 if (abs(gross_pnl_val) + cum_fees_val) > 0 else 0.0
+
+    raw_equity = perf_info.get("equity", current_equity)
+    try:
+        demo_equity_val = f"{float(raw_equity):.4f}"
+    except (ValueError, TypeError):
+        demo_equity_val = str(raw_equity)
 
     capital_info = latest_data.get("capital", {})
     stats = {
@@ -384,7 +394,7 @@ def state():
         "profit_factor": str(profit_factor),
         "expectancy": str(expectancy),
         "risk_adjusted_return": str(fin.get("risk_adjusted_return", "0.00")),
-        "demo_equity": str(perf_info.get("equity", f"{current_equity:.4f}")),
+        "demo_equity": demo_equity_val,
         "demo_balance": str(capital_info.get("available_balance", cash)),
         "available_balance": str(capital_info.get("available_balance", cash)),
         "deployed_margin": str(capital_info.get("deployed_margin", margin_val)),
@@ -400,8 +410,8 @@ def state():
         "changed_edges": neural_info.get("memory", {}).get("changed_edges", latest_event.get("changed_edges", 0)),
         "mean_efficacy": neural_info.get("memory", {}).get("mean_efficacy", latest_event.get("mean_efficacy", 1.0)),
         "neural_load": neural_info.get("load_state", "ACTIVE"),
-        "btc_context": f"{ctx_info.get('regime', 'NEUTRAL')} ({ctx_info.get('btc_change_1m', 0.0):+.2f}%)",
-        "eth_context": f"{ctx_info.get('eth_change_1m', 0.0):+.2f}%",
+        "btc_context": f"{ctx_info.get('regime', 'NEUTRAL')} ({float(ctx_info.get('btc_change_1m', 0.0) or 0.0):+.2f}%)",
+        "eth_context": f"{float(ctx_info.get('eth_change_1m', 0.0) or 0.0):+.2f}%",
         "api_health": latest_data.get("api_health", "CONNECTED (Bybit Demo)"),
         "trading_engine": latest_data.get("trading_engine", "ACTIVE_RUNNING"),
         "current_position": f"{pos_side} {pos_size} {symbol}",
