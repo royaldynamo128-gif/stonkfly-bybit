@@ -346,9 +346,9 @@ class StonkflySupervisor:
             self._log_bug("Market Data", "BybitWS", f"Abnormal quote spread: {spread_pct:.2%}", "Orderbook spread anomaly")
             return False, f"Abnormal quote spread: {spread_pct:.2%}"
         quote_ts = float(quote.get("timestamp", 0.0))
-        if quote_ts > 0 and (now - quote_ts) > 20.0:
+        if quote_ts > 0 and (now - quote_ts) > 35.0:
             self._log_bug("Market Data", "BybitWS", f"Stale quote timestamp drift ({now - quote_ts:.1f}s)", "WebSocket stream lag/stall")
-            return False, f"Stale quote timestamp drift: {now - quote_ts:.1f}s > 20s"
+            return False, f"Stale quote timestamp drift: {now - quote_ts:.1f}s > 35s"
         return True, "Market feed healthy & aligned"
 
     def _check_exchange_reconciliation(self) -> tuple[bool, str]:
