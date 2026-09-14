@@ -269,6 +269,36 @@ def test_margin_fraction_sizing_80_percent():
     assert res["sizing_mode"] == "margin_fraction"
 
 
+def test_dynamic_wallet_balance_scaling():
+    """Verify that order quantity dynamically re-scales as wallet balance grows and shrinks."""
+    risk = RiskEngine100x(
+        symbol="XRPUSDT",
+        profile="scalp",
+        target_leverage=100.0,
+        allocation_fraction=0.80,
+        sizing_mode="margin_fraction",
+    )
+    # 1. Base case ($6.68)
+    s1 = risk.calculate_dynamic_sizing(available_balance=6.68, current_equity=6.68, mark_price=1.395, leverage=100.0)
+    assert round(s1["usable_margin"], 2) == 5.34
+    assert 380.0 < s1["base_order_qty"] < 385.0
+
+    # 2. Compounding account growth ($12.00)
+    s2 = risk.calculate_dynamic_sizing(available_balance=12.00, current_equity=12.00, mark_price=1.395, leverage=100.0)
+    assert round(s2["usable_margin"], 2) == 9.60
+    assert 685.0 < s2["base_order_qty"] < 690.0
+
+    # 3. Post-drawdown shrinkage ($4.50)
+    s3 = risk.calculate_dynamic_sizing(available_balance=4.50, current_equity=4.50, mark_price=1.395, leverage=100.0)
+    assert round(s3["usable_margin"], 2) == 3.60
+    assert 255.0 < s3["base_order_qty"] < 260.0
+
+    # 4. Market price movement at constant balance ($6.68 at price $1.60 vs $1.20)
+    s_high_p = risk.calculate_dynamic_sizing(available_balance=6.68, current_equity=6.68, mark_price=1.60, leverage=100.0)
+    s_low_p = risk.calculate_dynamic_sizing(available_balance=6.68, current_equity=6.68, mark_price=1.20, leverage=100.0)
+    assert s_high_p["base_order_qty"] < s1["base_order_qty"] < s_low_p["base_order_qty"]
+
+
 def test_cli_sizing_arguments():
     """Verify CLI parser options for profile, sizing-mode, allocation-pct, and risk-pct."""
     from stonkfly.cli import build_parser
