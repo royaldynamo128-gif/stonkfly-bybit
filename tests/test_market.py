@@ -3,6 +3,14 @@ from datetime import datetime, timezone
 import numpy as np
 import pytest
 
+try:
+    import coinbase.rest  # noqa: F401
+    HAS_COINBASE = True
+except Exception:
+    HAS_COINBASE = False
+
+requires_coinbase = pytest.mark.skipif(not HAS_COINBASE, reason="coinbase SDK not installed")
+
 from stonkfly.display import market_frame
 from stonkfly.market import CoinbaseMarket, utc_timestamp
 
@@ -60,6 +68,7 @@ def test_explicit_timestamp_zone():
     assert utc_timestamp("2026-01-01T00:00:00Z") == 1767225600
 
 
+@requires_coinbase
 def test_public_client_cannot_inherit_credentials(monkeypatch):
     import coinbase.rest
 

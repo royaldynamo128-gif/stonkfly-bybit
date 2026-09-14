@@ -34,6 +34,11 @@ class BybitDemoBroker:
         self.verified_leverage: Optional[float] = None
         self.ip_restricted: bool = False
         self._last_probe_time: float = 0.0
+        # Exchange constraints loaded from instrument info in preflight
+        self.qty_step: Optional[float] = None
+        self.tick_size: Optional[float] = None
+        self.min_order_qty: Optional[float] = None
+        self.min_notional: Optional[float] = None
 
         # HARD SAFETY CHECK: Refuse non-demo domain
         if self.client.domain != DEMO_DOMAIN:
@@ -62,6 +67,16 @@ class BybitDemoBroker:
         info = self.client.fetch_instrument_info(symbol=self.symbol)
         if not info:
             raise RuntimeError(f"Could not retrieve instrument info for {self.symbol} from Bybit Demo")
+
+        lot_filter = info.get("lotSizeFilter", {}) or {}
+        price_filter = info.get("priceFilter", {}) or {}
+        try:
+            self.qty_step = float(lot_filter.get("qtyStep", "0.1") or 0.1)
+            self.tick_size = float(price_filter.get("tickSize", "0.0001") or 0.0001)
+            self.min_order_qty = float(lot_filter.get("minOrderQty", "0.1") or 0.1)
+            self.min_notional = float(lot_filter.get("minNotionalValue", "5") or 5)
+        except (TypeError, ValueError):
+            logger.warning("Could not parse instrument filters for %s; using defaults", self.symbol)
 
         status = info.get("status", "")
         if status.lower() != "trading":
@@ -205,6 +220,31 @@ class BybitDemoBroker:
             return bal
         return getattr(self, "last_balance", {})
 
+    def _verify_fill(self, order_id: str, symbol: str, attempts: int = 3, delay: float = 0.25) -> bool:
+        """Polls /v5/order/realtime until the order is terminal. True = Filled."""
+        if not order_id:
+            return False
+        terminal_filled = {"Filled", "PartiallyFilledCanceled"}
+        for attempt in range(attempts):
+            try:
+                res = self.client.fetch_order(order_id=order_id, symbol=symbol)
+                if res.get("status") == "ok":
+                    items = res.get("result", {}).get("list", []) or []
+                    if items:
+                        o = items[0]
+                        status = str(o.get("orderStatus", ""))
+                        if status == "Filled":
+                            return True
+                        if status in ("Cancelled", "Rejected", "Deactivated", "Expired"):
+                            cum_fill = float(o.get("cumExecQty", "0") or 0)
+                            return cum_fill > 0
+                        if status == "PartiallyFilled" and attempt == attempts - 1:
+                            return True
+            except Exception as e:
+                logger.debug("Fill verification attempt %d note: %s", attempt + 1, e)
+            time.sleep(delay)
+        return False
+
     def execute_order(
         self,
         symbol: str,
@@ -235,6 +275,14 @@ class BybitDemoBroker:
                     "reason": "Bybit Demo IP Unmatched: please whitelist current public IP in Bybit Demo API settings",
                 }
 
+        # Exchange-conformant qty rounding + minimums check BEFORE sending
+        if self.qty_step and self.qty_step > 0:
+            qty = self.client.round_step(qty, self.qty_step)
+        if qty <= 0:
+            return {"status": "BLOCKED", "reason": f"Quantity rounds to zero at qty_step={self.qty_step}"}
+        if self.min_order_qty and qty < self.min_order_qty:
+            return {"status": "BLOCKED", "reason": f"qty {qty} below minimum {self.min_order_qty}"}
+
         order_res = self.client.place_demo_order(
             symbol=symbol,
             side=side,
@@ -244,16 +292,29 @@ class BybitDemoBroker:
             reduce_only=reduce_only,
             stop_loss=None,
             take_profit=None,
+            qty_step=self.qty_step,
+            tick_size=self.tick_size,
         )
 
         if order_res.get("status") == "ok" and order_res.get("executed"):
             remote_order_id = order_res.get("order_id", "")
-            logger.info("Bybit Demo order executed successfully: %s (%s %s)", remote_order_id, side, qty)
+
+            # Verify the order actually reached a terminal filled state.
+            verified = self._verify_fill(remote_order_id, symbol)
+            if not verified:
+                logger.warning(
+                    "Order %s accepted but not confirmed filled; treating as PENDING (reconcile will resolve)",
+                    remote_order_id,
+                )
+            logger.info("Bybit Demo order executed successfully: %s (%s %s, verified=%s)", remote_order_id, side, qty, verified)
 
             # Post-fill: Configure position bracket (SL/TP) via /v5/position/trading-stop if specified and not reduce_only
             if (stop_loss is not None or take_profit is not None) and not reduce_only:
                 try:
-                    time.sleep(0.1)
+                    time.sleep(0.2)
+                    if self.tick_size and self.tick_size > 0:
+                        stop_loss = self.client.round_tick(stop_loss, self.tick_size) if stop_loss else None
+                        take_profit = self.client.round_tick(take_profit, self.tick_size) if take_profit else None
                     stop_res = self.client.set_trading_stop(
                         symbol=symbol,
                         take_profit=take_profit,

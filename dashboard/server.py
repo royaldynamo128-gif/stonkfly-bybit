@@ -253,8 +253,10 @@ def read_jsonl_tail(path: Path, limit: int = 50) -> list:
 
 
 def state():
+    # Events use the CURRENT row schema (v2): quote/position/capital/
+    # performance/neural/context/execution. Metrics come from the unified
+    # stonkfly.metrics layer via latest.json (single source of truth).
     events = []
-    pnl = {}
     if (RUN / "events.jsonl").exists():
         try:
             lines = (RUN / "events.jsonl").read_text().splitlines()
@@ -263,42 +265,39 @@ def state():
         for line in lines[-200:]:
             if not line.strip():
                 continue
-            r = json.loads(line)
-            nr = r["neural"]
-            if r.get("realized_pnl_usdc") is not None:
-                pnl[f"{r['execution'].get('base')}|{r['execution'].get('quote')}"] = float(r["realized_pnl_usdc"])
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            nr = r.get("neural", {})
+            perf = r.get("performance", {})
+            pos = r.get("position", {})
             events.append(
                 {
-                    "tick": r["tick"],
-                    "time": r["wall_time"],
-                    "product": r["product"],
-                    "bid": r["quote"]["bid"],
-                    "equity": float(r.get("equity_usdc", r.get("performance", {}).get("equity", 1000.0))),
-                    "pnl": float(r.get("pnl_delta_usdc", r.get("position", {}).get("unrealized_pnl", 0.0))),
-                    "side": nr["side"],
-                    "left_hz": nr["left_hz"],
-                    "right_hz": nr["right_hz"],
-                    "diff_hz": nr["difference_hz"],
-                    "gate": nr["gate_spikes"],
-                    "stimulus": nr["stimulus"],
-                    "reward_spikes": nr["reward_spikes"],
-                    "aversive_spikes": nr["aversive_spikes"],
-                    "kc_spikes": nr["KC_spikes"],
-                    "total_spikes": nr["total_spikes"],
-                    "compute": nr["compute_seconds"],
-                    "changed_edges": nr["memory"]["changed_edges"],
-                    "mean_efficacy": nr["memory"]["mean_efficacy"],
-                    "min_efficacy": nr["memory"]["minimum_efficacy"],
-                    "execution": r["execution"].get("status"),
-                    "reason": r["execution"].get("reason"),
-                    "trade_pnl": pnl.get(f"{r['execution'].get('base')}|{r['execution'].get('quote')}"),
+                    "tick": r.get("tick"),
+                    "time": r.get("wall_time"),
+                    "product": r.get("product"),
+                    "bid": r.get("quote", {}).get("bid"),
+                    "equity": float(perf.get("equity", r.get("capital", {}).get("equity", 0.0)) or 0.0),
+                    "pnl": float(pos.get("unrealized_pnl", 0.0) or 0.0),
+                    "side": nr.get("side"),
+                    "left_hz": nr.get("left_hz"),
+                    "right_hz": nr.get("right_hz"),
+                    "diff_hz": nr.get("difference_hz"),
+                    "gate": nr.get("gate_spikes"),
+                    "stimulus": nr.get("stimulus"),
+                    "reward_spikes": nr.get("reward_spikes"),
+                    "aversive_spikes": nr.get("aversive_spikes"),
+                    "kc_spikes": nr.get("KC_spikes"),
+                    "total_spikes": nr.get("total_spikes"),
+                    "compute": nr.get("compute_seconds"),
+                    "changed_edges": (nr.get("memory") or {}).get("changed_edges"),
+                    "mean_efficacy": (nr.get("memory") or {}).get("mean_efficacy"),
+                    "min_efficacy": (nr.get("memory") or {}).get("minimum_efficacy"),
+                    "execution": r.get("execution", {}).get("status"),
+                    "reason": r.get("execution", {}).get("reason"),
                 }
             )
-    total_trades = sum(1 for e in events if e.get("execution") == "FILLED")
-    closed_pnls = [v for v in pnl.values() if v is not None and isinstance(v, (int, float))]
-    winning_trades = sum(1 for p in closed_pnls if p > 0)
-    win_rate = (winning_trades / len(closed_pnls) * 100.0) if closed_pnls else 0.0
-    realized_pnl = sum(closed_pnls)
 
     led = ledger()
     positions = led.get("positions", {}) if isinstance(led.get("positions"), dict) else {}
@@ -310,14 +309,6 @@ def state():
     total_pnl = current_equity - float(initial_cash)
 
     equities = [e.get("equity", 0.0) for e in events]
-    peak = float(initial_cash)
-    max_dd = 0.0
-    for eq in equities:
-        if eq > peak:
-            peak = eq
-        dd = (peak - eq) / peak if peak > 0 else 0.0
-        if dd > max_dd:
-            max_dd = dd
 
     latest_data = {}
     if (RUN / "latest.json").exists():
@@ -325,6 +316,15 @@ def state():
             latest_data = json.loads((RUN / "latest.json").read_text())
         except Exception:
             pass
+
+    # Unified performance block (stonkfly.metrics via the run loop)
+    perf_block = latest_data.get("performance", {})
+    total_trades = perf_block.get("total_trades", 0)
+    win_rate = perf_block.get("win_rate", "0.0%")
+    realized_pnl = perf_block.get("realized_pnl", "+0.0000")
+    profit_factor = perf_block.get("profit_factor", "0.00")
+    expectancy = perf_block.get("expectancy", "+0.0000")
+    max_dd = perf_block.get("drawdown", "0.00%")
 
     telem = {}
     if (RUN / "telemetry.json").exists():
@@ -356,9 +356,9 @@ def state():
     real_pnl = str(pos_info.get("realized_pnl", f"{realized_pnl:+.4f}"))
 
     fin = telem.get("financial", {})
-    gross_pnl_val = float(fin.get("realized_pnl_usdt", realized_pnl) or 0.0)
-    cum_fees_val = float(fin.get("cumulative_fees_usdt", perf_info.get("cumulative_fees", 0.0)) or 0.0)
-    net_pnl_val = float(fin.get("net_realized_pnl_usdt", gross_pnl_val - cum_fees_val) or (gross_pnl_val - cum_fees_val))
+    cum_fees_val = float(perf_info.get("cumulative_fees", fin.get("cumulative_fees_usdt", 0.0)) or 0.0)
+    net_pnl_val = float(perf_info.get("net_pnl", fin.get("net_realized_pnl_usdt", 0.0)) or 0.0)
+    gross_pnl_val = float(perf_info.get("gross_profit", 0.0) or 0.0)
     fee_drag_pct = (cum_fees_val / max(0.01, abs(gross_pnl_val) + cum_fees_val)) * 100.0 if (abs(gross_pnl_val) + cum_fees_val) > 0 else 0.0
 
     capital_info = latest_data.get("capital", {})
@@ -381,7 +381,8 @@ def state():
         "cumulative_fees": f"{cum_fees_val:.4f}",
         "net_pnl": f"{net_pnl_val:+.4f}",
         "fee_drag_pct": f"{fee_drag_pct:.1f}%",
-        "profit_factor": str(fin.get("profit_factor", "0.00")),
+        "profit_factor": str(profit_factor),
+        "expectancy": str(expectancy),
         "risk_adjusted_return": str(fin.get("risk_adjusted_return", "0.00")),
         "demo_equity": str(perf_info.get("equity", f"{current_equity:.4f}")),
         "demo_balance": str(capital_info.get("available_balance", cash)),
@@ -391,9 +392,9 @@ def state():
         "cumulative_fees": str(perf_info.get("cumulative_fees", "0.0000")),
         "base_order_qty": str(capital_info.get("base_order_qty", "0.0")),
         "max_exposure_qty": str(capital_info.get("max_exposure_qty", "0.0")),
-        "win_rate": str(perf_info.get("win_rate", f"{win_rate:.1f}%")),
-        "max_drawdown": str(perf_info.get("drawdown", f"{max_dd * 100:.2f}%")),
-        "total_trades": perf_info.get("total_trades", total_trades),
+        "win_rate": str(win_rate),
+        "max_drawdown": str(max_dd),
+        "total_trades": total_trades,
         "last_decision": neural_info.get("side", latest_event.get("side", "HOLD")),
         "last_stimulus": neural_info.get("stimulus", latest_event.get("stimulus", "none")),
         "changed_edges": neural_info.get("memory", {}).get("changed_edges", latest_event.get("changed_edges", 0)),

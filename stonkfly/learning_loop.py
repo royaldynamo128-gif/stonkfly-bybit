@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .metrics import compute_metrics
+
 logger = logging.getLogger("stonkfly.learning")
 
 
@@ -137,7 +139,9 @@ class LearningLoop:
         drawdown_penalty = self.c_dd * math.tanh(mae_margin_ratio / 0.20)
 
         # 5. Risk Penalty (Penalizes excessive capital concentration)
-        equity = max(1.0, current_equity)
+        # NOTE: equity is used as-is (no >= 1.0 clamping): clamping distorted
+        # drawdown/reward for small demo accounts.
+        equity = max(0.01, float(current_equity))
         capital_risk_ratio = min(1.0, margin / equity)
         risk_penalty = self.c_risk * math.tanh(capital_risk_ratio / 0.70)
 
@@ -218,13 +222,16 @@ class LearningLoop:
 
     def analyze_patterns(self) -> Dict[str, Any]:
         """
-        Analyzes rolling metrics and detects systematic weaknesses across recent trades.
+        Analyzes rolling metrics and detects systematic weaknesses across recent
+        trades. All core metrics are computed by stonkfly.metrics (single source
+        of truth) — this method only adds diagnosis on top.
         """
         if not self.recent_trades:
             return {
                 "total_evaluated": 0,
                 "status": "INSUFFICIENT_DATA",
                 "win_rate": "0.0%",
+                "win_rate_pct": 0.0,
                 "profit_factor": 0.0,
                 "net_pnl": 0.0,
                 "cumulative_fees": 0.0,
@@ -232,62 +239,58 @@ class LearningLoop:
                 "reward_ema": 0.0,
                 "max_drawdown_pct": 0.0,
                 "risk_adjusted_return": 0.0,
+                "detected_weaknesses": [],
             }
 
-        def _get_net(t: Dict[str, Any]) -> float:
-            if "net_pnl" in t:
-                return float(t["net_pnl"])
-            return float(t.get("realized_pnl", 0.0)) - float(t.get("fee", 0.0))
-
-        net_wins = [t for t in self.recent_trades if _get_net(t) > 0]
-        net_losses = [t for t in self.recent_trades if _get_net(t) <= 0]
-        win_rate = (len(net_wins) / len(self.recent_trades) * 100.0)
-
-        total_gain = sum(_get_net(t) for t in net_wins)
-        total_loss = abs(sum(_get_net(t) for t in net_losses))
-        profit_factor = (total_gain / total_loss) if total_loss > 0 else (99.0 if total_gain > 0 else 0.0)
-
-        # Risk-adjusted return proxy (Sharpe ratio proxy across ROEs)
-        roes = [t.get("roe_pct", 0.0) for t in self.recent_trades]
-        mean_roe = sum(roes) / len(roes)
-        variance = sum((r - mean_roe) ** 2 for r in roes) / len(roes) if len(roes) > 1 else 0.0
-        stdev_roe = math.sqrt(variance)
-        sharpe_proxy = (mean_roe / stdev_roe) if stdev_roe > 1e-4 else 0.0
+        m = compute_metrics(self.recent_trades)
 
         # Regime breakdown of losses
         regime_losses: Dict[str, int] = {}
-        for l in net_losses:
-            r = l.get("regime", "UNKNOWN")
-            regime_losses[r] = regime_losses.get(r, 0) + 1
+        for t in self.recent_trades:
+            net = t.get("net_pnl", 0.0)
+            if net is None:
+                net = t.get("realized_pnl", 0.0) - t.get("fee", 0.0)
+            if float(net) <= 0:
+                r = t.get("regime", "UNKNOWN")
+                regime_losses[r] = regime_losses.get(r, 0) + 1
 
         weakest_regime = max(regime_losses.items(), key=lambda x: x[1])[0] if regime_losses else "NONE"
 
         # Overtrading & Fee Drag diagnosis
-        avg_duration = sum(t.get("duration_seconds", 0.0) for t in self.recent_trades) / len(self.recent_trades)
-        total_fees = sum(t.get("fee", 0.0) for t in self.recent_trades)
-        fee_drag_pct = (total_fees / max(0.01, total_gain + total_fees)) * 100.0 if (total_gain + total_fees) > 0 else 100.0
+        avg_duration = m["avg_duration_seconds"]
+        total_fees = m["total_fees"]
+        total_gain = m["gross_profit"]
+        fee_drag_pct = (
+            (total_fees / max(0.01, total_gain + total_fees)) * 100.0
+            if (total_gain + total_fees) > 0
+            else 100.0
+        )
 
         weaknesses = []
-        if win_rate < 50.0:
-            weaknesses.append(f"Low net win rate ({win_rate:.1f}%)")
-        if profit_factor < 1.20:
-            weaknesses.append(f"Sub-optimal profit factor ({profit_factor:.2f})")
-        if avg_duration < 180.0:
+        if m["win_rate"] < 50.0:
+            weaknesses.append(f"Low net win rate ({m['win_rate_str']})")
+        pf = m["profit_factor"]
+        if (pf or 0) < 1.20:
+            weaknesses.append(f"Sub-optimal profit factor ({m['profit_factor_str']})")
+        if 0 < avg_duration < 180.0:
             weaknesses.append(f"High trade frequency / churn (avg duration {avg_duration:.1f}s)")
         if fee_drag_pct > 40.0:
-            weaknesses.append(f"Severe fee drag ({fee_drag_pct:.1f}% of gross gains paid to exchange fees)")
+            weaknesses.append(f"Severe fee drag ({fee_drag_pct:.1f}% of gains paid to fees)")
 
         return {
-            "total_evaluated": len(self.recent_trades),
-            "win_rate": f"{win_rate:.1f}%",
-            "profit_factor": round(profit_factor, 2),
-            "net_pnl": round(sum(_get_net(t) for t in self.recent_trades), 4),
+            "total_evaluated": m["total_trades"],
+            "win_rate": m["win_rate_str"],
+            "win_rate_pct": m["win_rate"],
+            "profit_factor": pf if pf is not None else 99.0,
+            "profit_factor_str": m["profit_factor_str"],
+            "net_pnl": m["net_pnl"],
             "cumulative_fees": round(self.cumulative_fees, 4),
             "mean_reward": round(sum(t.get("reward", 0.0) for t in self.recent_trades) / len(self.recent_trades), 4),
             "reward_ema": round(self.reward_ema, 4),
             "max_drawdown_pct": round(self.max_drawdown_pct, 2),
-            "risk_adjusted_return": round(sharpe_proxy, 3),
-            "avg_duration_seconds": round(avg_duration, 1),
+            "risk_adjusted_return": m["sharpe_proxy"],
+            "avg_duration_seconds": avg_duration,
+            "expectancy": m["expectancy"],
             "weakest_regime": weakest_regime,
             "regime_losses": regime_losses,
             "detected_weaknesses": weaknesses,

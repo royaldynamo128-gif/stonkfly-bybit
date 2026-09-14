@@ -34,7 +34,7 @@ class ForensicAuditor:
     def audit(self) -> Dict[str, Any]:
         report = {
             "timestamp": time.time(),
-            "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S IST", time.localtime()),
+            "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime()),
             "status": "PASS",
             "invariants": [],
             "anomalies": [],

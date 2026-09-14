@@ -228,7 +228,7 @@ class PipelineMonitor:
 
         result = {
             "timestamp": now,
-            "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S IST", time.localtime(now)),
+            "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(now)),
             "overall_health": overall_health,
             "stages_passed": len([s for s in stages if s.status == "PASS"]),
             "stages_total": len(stages),
@@ -384,7 +384,7 @@ class PipelineMonitor:
     def _record_bug(self, stage_num: int, stage_name: str, symptom: str, root_cause: str) -> Dict[str, Any]:
         record = {
             "timestamp": time.time(),
-            "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S IST", time.localtime()),
+            "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime()),
             "stage": f"{stage_num}. {stage_name}",
             "symptom": symptom,
             "root_cause": root_cause,

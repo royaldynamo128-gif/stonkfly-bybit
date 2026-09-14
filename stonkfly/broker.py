@@ -22,9 +22,11 @@ class UnresolvedOrder(RuntimeError):
 class PaperBroker:
     mode = "paper"
 
-    def __init__(self, settings, ledger):
+    def __init__(self, settings, ledger, guard=None):
         self.s = settings
         self.l = ledger
+        self.guard = guard  # optional; enables the guarded execute_order path
+        self.quotes = {}    # refreshed by the run loop before each order
 
     def preflight(self):
         return {"mode": "paper", "network_execution": False}
@@ -45,6 +47,39 @@ class PaperBroker:
             self.l.mark(plan["client_order_id"], "REJECTED")
             raise
         return self._fill(plan)
+
+    def execute_order(
+        self,
+        symbol: str,
+        side: str,
+        qty: float,
+        price=None,
+        order_type: str = "Market",
+        reduce_only: bool = False,
+        stop_loss=None,
+        take_profit=None,
+    ):
+        """Unified broker interface used by the run loop in paper mode.
+
+        Simulates a market fill at the observed quote with the configured
+        paper fee, routed through the guarded ledger plan/settle path.
+        """
+        from .market import Quote  # local import to avoid cycles in tests
+        quotes = getattr(self, "quotes", {})
+        q = quotes.get(symbol)
+        now = time.time()
+        side_word = "BUY" if side.lower() == "buy" else "SELL"
+        try:
+            plan = self.guard.plan(symbol, side_word, quotes, now)
+        except Exception as e:
+            return {"status": "REJECTED", "reason": f"Guard veto: {e}"}
+        plan["neural_observation"] = None
+        plan["checkpoint"] = self.l.get("checkpoint")
+        plan = self.l.reserve(plan, now)
+        try:
+            return self.execute(plan, self.guard.before_submit)
+        except Exception as e:
+            return {"status": "REJECTED", "reason": str(e)}
 
     def _fill(self, p):
         size = D(p["base_size"])

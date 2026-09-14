@@ -17,11 +17,13 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import time
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlencode
 import requests
 
 logger = logging.getLogger("stonkfly.bybit_client")
@@ -124,7 +126,9 @@ class BybitDemoClient:
                 if method.upper() == "GET":
                     query_str = ""
                     if params:
-                        query_str = "&".join(f"{k}={v}" for k, v in params.items())
+                        # URL-encode exactly as requests would, so the HMAC
+                        # signature matches the wire request byte-for-byte.
+                        query_str = urlencode(params, doseq=True)
                     payload = query_str
                 else:
                     payload = json.dumps(data) if data else ""
@@ -357,6 +361,28 @@ class BybitDemoClient:
             auth=False,
         )
 
+    @staticmethod
+    def round_step(value: float, step: float, mode: str = "down") -> float:
+        """Rounds a quantity to the exchange step. mode: down|nearest."""
+        if step <= 0:
+            return value
+        factor = 1.0 / step
+        scaled = value * factor
+        if mode == "nearest":
+            rounded = round(scaled)
+        else:
+            rounded = math.floor(scaled + 1e-9)
+        result = rounded / factor
+        # Guard against float artifacts like 0.30000000000000004
+        return round(result, 10)
+
+    @staticmethod
+    def round_tick(value: float, tick: float) -> float:
+        """Rounds a price to the instrument tick size (nearest)."""
+        if tick <= 0:
+            return value
+        return round(round(value / tick) * tick, 10)
+
     def place_demo_order(
         self,
         symbol: str = "XRPUSDT",
@@ -369,22 +395,33 @@ class BybitDemoClient:
         stop_loss: Optional[float] = None,
         take_profit: Optional[float] = None,
         category: str = "linear",
+        qty_step: Optional[float] = None,
+        tick_size: Optional[float] = None,
     ) -> Dict[str, Any]:
+        # Exchange-conformant rounding BEFORE the wire request.
+        if qty_step and qty_step > 0:
+            qty = self.round_step(qty, qty_step)
         body: Dict[str, Any] = {
             "category": category,
             "symbol": symbol,
             "side": side.capitalize(),
             "orderType": order_type.capitalize(),
-            "qty": str(qty),
+            "qty": f"{qty:.10f}".rstrip("0").rstrip("."),
             "timeInForce": time_in_force,
             "reduceOnly": reduce_only,
         }
         if price is not None and order_type.lower() == "limit":
-            body["price"] = str(price)
+            if tick_size and tick_size > 0:
+                price = self.round_tick(price, tick_size)
+            body["price"] = f"{price:.10f}".rstrip("0").rstrip(".")
         if stop_loss is not None:
-            body["stopLoss"] = f"{stop_loss:.4f}"
+            if tick_size and tick_size > 0:
+                stop_loss = self.round_tick(stop_loss, tick_size)
+            body["stopLoss"] = f"{stop_loss:.10f}".rstrip("0").rstrip(".")
         if take_profit is not None:
-            body["takeProfit"] = f"{take_profit:.4f}"
+            if tick_size and tick_size > 0:
+                take_profit = self.round_tick(take_profit, tick_size)
+            body["takeProfit"] = f"{take_profit:.10f}".rstrip("0").rstrip(".")
 
         res = self._request("POST", "/v5/order/create", data=body, auth=True)
         if res.get("status") == "ok":
@@ -393,10 +430,19 @@ class BybitDemoClient:
                 "status": "ok",
                 "retCode": 0,
                 "retMsg": "OK",
-                "executed": True,
+                "executed": True,  # accepted by the matching engine
                 "order_id": order_id,
             }
         return res
+
+    def fetch_order(self, order_id: str, symbol: str = "XRPUSDT", category: str = "linear") -> Dict[str, Any]:
+        """Fetches a single order's true state (fill verification)."""
+        return self._request(
+            "GET",
+            "/v5/order/realtime",
+            params={"category": category, "symbol": symbol, "orderId": order_id},
+            auth=True,
+        )
 
     def cancel_demo_order(self, symbol: str = "XRPUSDT", order_id: str = "", category: str = "linear") -> Dict[str, Any]:
         body = {
@@ -437,11 +483,11 @@ class BybitDemoClient:
             "slTriggerBy": sl_trigger_by,
         }
         if take_profit is not None:
-            body["takeProfit"] = f"{take_profit:.4f}"
+            body["takeProfit"] = f"{take_profit:.10f}".rstrip("0").rstrip(".")
         if stop_loss is not None:
-            body["stopLoss"] = f"{stop_loss:.4f}"
+            body["stopLoss"] = f"{stop_loss:.10f}".rstrip("0").rstrip(".")
         if trailing_stop is not None:
-            body["trailingStop"] = f"{trailing_stop:.4f}"
+            body["trailingStop"] = f"{trailing_stop:.10f}".rstrip("0").rstrip(".")
         if tp_size is not None:
             body["tpSize"] = str(tp_size)
         if sl_size is not None:

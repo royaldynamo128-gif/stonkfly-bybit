@@ -82,22 +82,20 @@ def test_walk_forward_validation_gate_logic():
         shutil.rmtree(tmp)
 
 
-def test_walk_forward_optimization_cycle_and_ledger_persistence():
+def test_walk_forward_optimization_cycle_requires_minimum_data():
+    """v2 hardening: a 40-candle window is far below the 1500-candle floor,
+    so the optimizer must refuse to run (no parameter random-walk)."""
     tmp = Path(tempfile.mkdtemp())
     try:
         opt = ContinuousOptimizer(tmp)
 
-        # Generate 40 synthetic 1m candles for 70/30 split (28 train / 12 test)
         candles = []
         base_p = 1.3500
         for i in range(40):
             p = base_p + (0.003 if (i % 6 < 3) else -0.002) * (i / 10.0)
             candles.append({
-                "open": p,
-                "high": p + 0.004,
-                "low": p - 0.003,
-                "close": p + 0.001,
-                "volume": 5000.0,
+                "open": p, "high": p + 0.004, "low": p - 0.003,
+                "close": p + 0.001, "volume": 5000.0,
             })
 
         history = [
@@ -111,25 +109,29 @@ def test_walk_forward_optimization_cycle_and_ledger_persistence():
             current_equity=10.0,
         )
 
-        assert result["status"] == "OPTIMIZATION_CYCLE_COMPLETED"
-        assert opt.total_evaluations == 1
+        assert result["status"] == "AWAITING_CANDLE_DATA"
+        assert "deployed_improvement" not in result or result["deployed_improvement"] is None
+        # No deployment happened, no ledger written
+        assert not (tmp / "improvement_ledger.jsonl").exists()
+    finally:
+        shutil.rmtree(tmp)
 
-        # Verify dual ledger files were created and populated
-        imp_ledger = tmp / "improvement_ledger.jsonl"
-        opt_audit = tmp / "optimization_audit.jsonl"
 
-        assert imp_ledger.exists(), "improvement_ledger.jsonl must exist"
-        assert opt_audit.exists(), "optimization_audit.jsonl must exist"
-
-        lines = imp_ledger.read_text().strip().splitlines()
-        assert len(lines) > 0, "improvement_ledger.jsonl must contain candidate evaluation records"
-
-        first_rec = json.loads(lines[0])
-        assert "candidate_id" in first_rec
-        assert "target_parameter" in first_rec
-        assert "in_sample_metrics" in first_rec
-        assert "out_of_sample_metrics" in first_rec
-        assert "stress_metrics_1_5x" in first_rec
-        assert "validation_status" in first_rec
+def test_walk_forward_optimizer_daily_deployment_cap():
+    """The optimizer must stop deploying after MAX_DEPLOYMENTS_PER_DAY."""
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        import time as _time
+        opt = ContinuousOptimizer(tmp)
+        day = int(_time.time() // 86400)  # the optimizer uses the real clock
+        opt._deployment_days[day] = opt.MAX_DEPLOYMENTS_PER_DAY
+        # Next cycle on the same day must short-circuit
+        candles = [{"open": 1.0, "high": 1.1, "low": 0.9, "close": 1.05, "volume": 100.0}] * 2000
+        result = opt.run_optimization_cycle(
+            learning_history=[],
+            market_candles=candles,
+            current_equity=10.0,
+        )
+        assert result["status"] == "DEPLOYMENT_CAP_REACHED"
     finally:
         shutil.rmtree(tmp)

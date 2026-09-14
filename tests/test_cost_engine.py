@@ -26,10 +26,10 @@ def test_cost_engine_friction_calculation():
 
 def test_cost_engine_vetoes_wide_spread():
     engine = CostEngine()
-    # Spread > 5.0 bps must be vetoed
+    # v2: spread veto above the 8 bps sanity ceiling
     res = engine.evaluate_entry_hurdle(
         price=1.3500,
-        spread_bps=6.5,
+        spread_bps=12.0,
         volatility_pct=0.0030,
         imbalance=0.20,
         regime="NEUTRAL",
@@ -39,17 +39,17 @@ def test_cost_engine_vetoes_wide_spread():
 
 
 def test_cost_engine_vetoes_low_volatility():
-    engine = CostEngine(min_volatility_pct=0.0018)
-    # Volatility 0.08% is below the 0.18% floor
+    engine = CostEngine()
+    # v2: dead-market floor at 0.025% per 1m bar
     res = engine.evaluate_entry_hurdle(
         price=1.3500,
         spread_bps=0.8,
-        volatility_pct=0.0008,
+        volatility_pct=0.0001,
         imbalance=0.15,
         regime="NEUTRAL",
     )
     assert not res.passed
-    assert "below cost hurdle" in res.reason
+    assert "Dead market" in res.reason
 
 
 def test_cost_engine_vetoes_low_volatility_chop_regime():

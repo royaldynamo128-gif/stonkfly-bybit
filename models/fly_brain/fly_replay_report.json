@@ -1,0 +1,19 @@
+{
+  "symbol": "BTCUSDT",
+  "months": "2023-06,2024-12",
+  "decisions": 80,
+  "runtime_seconds": 547.2,
+  "trades_evaluated": 67,
+  "win_rate_replay": 28.36,
+  "mean_net_per_trade": -0.001476,
+  "memory": {
+    "plastic_edges": 7835,
+    "changed_edges": 3449,
+    "mean_efficacy": 1.0089032649993896,
+    "minimum_efficacy": 0.7766208052635193,
+    "sha256": "7e3f8c0658b4d557364f2606909a2af565f35b21832c2de863c3abfb00d1c9b6",
+    "model": "stonkfly-dual-compartment-v1"
+  },
+  "checkpoint": "models/fly_brain/fly_brain_replay_BTCUSDT_1789377437.npz",
+  "note": "MaleCNS replay with engineered dopamine reinforcement; profitable biological learning is NOT claimed."
+}

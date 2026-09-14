@@ -1,0 +1,162 @@
+{
+  "trained_at": "2026-09-14T08:21:17Z",
+  "symbols": [
+    "BTCUSDT",
+    "ETHUSDT",
+    "SOLUSDT",
+    "XRPUSDT"
+  ],
+  "boundaries": {
+    "train_end": 1734566400000,
+    "validation_end": 1761350400000,
+    "holdout_end": 1788220800000
+  },
+  "train_samples": 233201,
+  "train_win_rate": 0.2946,
+  "train_auc": {
+    "auc": 0.5763715109745062,
+    "base_rate": 0.29462566627072784
+  },
+  "validation_auc": {
+    "auc": 0.5176220630022411,
+    "base_rate": 0.2984675347683586
+  },
+  "threshold": 0.5,
+  "validation_engine_only": {
+    "total_trades": 218,
+    "win_rate": 22.018348623853214,
+    "profit_factor": 0.32028476882254464,
+    "net_pnl": -6277.09273,
+    "max_drawdown_pct": 85.1,
+    "expectancy": -28.794003,
+    "avg_duration_seconds": 201.5
+  },
+  "validation_engine_plus_cortex": {
+    "total_trades": 218,
+    "win_rate": 22.018348623853214,
+    "profit_factor": 0.32028476882254464,
+    "net_pnl": -6277.09273,
+    "max_drawdown_pct": 85.1,
+    "expectancy": -28.794003,
+    "avg_duration_seconds": 201.5
+  },
+  "holdout": {
+    "BTCUSDT": {
+      "legacy_v1": {
+        "total_trades": 164,
+        "win_rate": 23.170731707317074,
+        "profit_factor": 0.31172150894712913,
+        "net_pnl": -6697.667604,
+        "max_drawdown_pct": 94.47,
+        "expectancy": -40.839437,
+        "final_equity": 553.4094
+      },
+      "engine_v2": {
+        "total_trades": 179,
+        "win_rate": 15.64245810055866,
+        "profit_factor": 0.1731939050762097,
+        "net_pnl": -6662.966294,
+        "max_drawdown_pct": 84.72,
+        "expectancy": -37.223275,
+        "final_equity": 1528.386
+      },
+      "engine_v2_plus_cortex": {
+        "total_trades": 0,
+        "win_rate": 0.0,
+        "profit_factor": 0.0,
+        "net_pnl": 0,
+        "max_drawdown_pct": 0.0,
+        "expectancy": 0.0,
+        "final_equity": 10000.0
+      }
+    },
+    "ETHUSDT": {
+      "legacy_v1": {
+        "total_trades": 301,
+        "win_rate": 21.92691029900332,
+        "profit_factor": 0.31476579882760664,
+        "net_pnl": -7482.682494,
+        "max_drawdown_pct": 99.86,
+        "expectancy": -24.85941,
+        "final_equity": 14.4203
+      },
+      "engine_v2": {
+        "total_trades": 520,
+        "win_rate": 17.5,
+        "profit_factor": 0.2502965034713967,
+        "net_pnl": -7604.616735,
+        "max_drawdown_pct": 99.7,
+        "expectancy": -14.624263,
+        "final_equity": 29.8547
+      },
+      "engine_v2_plus_cortex": {
+        "total_trades": 0,
+        "win_rate": 0.0,
+        "profit_factor": 0.0,
+        "net_pnl": 0,
+        "max_drawdown_pct": 0.0,
+        "expectancy": 0.0,
+        "final_equity": 10000.0
+      }
+    },
+    "SOLUSDT": {
+      "legacy_v1": {
+        "total_trades": 423,
+        "win_rate": 21.98581560283688,
+        "profit_factor": 0.22998061473878378,
+        "net_pnl": -7645.729228,
+        "max_drawdown_pct": 99.99,
+        "expectancy": -18.07501,
+        "final_equity": 0.602
+      },
+      "engine_v2": {
+        "total_trades": 728,
+        "win_rate": 17.307692307692307,
+        "profit_factor": 0.16150078764484257,
+        "net_pnl": -7907.669541,
+        "max_drawdown_pct": 99.98,
+        "expectancy": -10.862183,
+        "final_equity": 1.8129
+      },
+      "engine_v2_plus_cortex": {
+        "total_trades": 0,
+        "win_rate": 0.0,
+        "profit_factor": 0.0,
+        "net_pnl": 0,
+        "max_drawdown_pct": 0.0,
+        "expectancy": 0.0,
+        "final_equity": 10000.0
+      }
+    },
+    "XRPUSDT": {
+      "legacy_v1": {
+        "total_trades": 399,
+        "win_rate": 18.546365914786968,
+        "profit_factor": 0.26393900796734004,
+        "net_pnl": -7788.759955,
+        "max_drawdown_pct": 100.0,
+        "expectancy": -19.520702,
+        "final_equity": 0.4812
+      },
+      "engine_v2": {
+        "total_trades": 599,
+        "win_rate": 18.196994991652755,
+        "profit_factor": 0.24305306558804257,
+        "net_pnl": -7661.921269,
+        "max_drawdown_pct": 99.93,
+        "expectancy": -12.791187,
+        "final_equity": 6.6647
+      },
+      "engine_v2_plus_cortex": {
+        "total_trades": 0,
+        "win_rate": 0.0,
+        "profit_factor": 0.0,
+        "net_pnl": 0,
+        "max_drawdown_pct": 0.0,
+        "expectancy": 0.0,
+        "final_equity": 10000.0
+      }
+    }
+  },
+  "runtime_seconds": 153.5
+}

@@ -1,0 +1,160 @@
+{
+  "generated": "2026-09-14T09:29:16Z",
+  "window": "2025-10-25 .. 2026-09-01 (final holdout, single pass)",
+  "locked_config": {
+    "flip_exit": true,
+    "reentry_cooldown_days": 3
+  },
+  "per_symbol": {
+    "trend": {
+      "BTCUSDT": {
+        "total_trades": 9,
+        "win_rate": 66.66666666666666,
+        "net_pnl": 794.672129,
+        "profit_factor": 6.256932263662123,
+        "expectancy": 88.296903,
+        "avg_duration_seconds": 1267140.0,
+        "max_drawdown_pct": 1.15,
+        "roi_pct": 7.95,
+        "funding_paid": 66.436,
+        "final_equity": 10720.539
+      },
+      "ETHUSDT": {
+        "total_trades": 10,
+        "win_rate": 50.0,
+        "net_pnl": -123.292448,
+        "profit_factor": 0.8287306571551368,
+        "expectancy": -12.329245,
+        "avg_duration_seconds": 1038606.0,
+        "max_drawdown_pct": 4.42,
+        "roi_pct": -1.23,
+        "funding_paid": 45.984,
+        "final_equity": 9825.3625
+      },
+      "SOLUSDT": {
+        "total_trades": 11,
+        "win_rate": 27.27272727272727,
+        "net_pnl": -150.71336,
+        "profit_factor": 0.8033959366393475,
+        "expectancy": -13.701215,
+        "avg_duration_seconds": 1222778.2,
+        "max_drawdown_pct": 4.73,
+        "roi_pct": -1.51,
+        "funding_paid": 58.9122,
+        "final_equity": 9783.4233
+      },
+      "XRPUSDT": {
+        "total_trades": 10,
+        "win_rate": 30.0,
+        "net_pnl": -567.222648,
+        "profit_factor": 0.34565520643180925,
+        "expectancy": -56.722265,
+        "avg_duration_seconds": 1051878.0,
+        "max_drawdown_pct": 6.59,
+        "roi_pct": -5.67,
+        "funding_paid": 47.5543,
+        "final_equity": 9379.6218
+      }
+    },
+    "v1_scalper": {
+      "BTCUSDT": {
+        "total_trades": 84,
+        "win_rate": 57.14285714285714,
+        "net_pnl": -1109.70254,
+        "profit_factor": 0.753048856560388,
+        "expectancy": -13.210745,
+        "avg_duration_seconds": 42599.3,
+        "max_drawdown_pct": 21.41,
+        "roi_pct": -11.1,
+        "funding_paid": 63.0487,
+        "final_equity": 8476.6168
+      },
+      "ETHUSDT": {
+        "total_trades": 94,
+        "win_rate": 52.12765957446809,
+        "net_pnl": -3131.779595,
+        "profit_factor": 0.48214177798483354,
+        "expectancy": -33.316804,
+        "avg_duration_seconds": 24489.6,
+        "max_drawdown_pct": 37.1,
+        "roi_pct": -31.32,
+        "funding_paid": 36.7815,
+        "final_equity": 6398.9534
+      },
+      "SOLUSDT": {
+        "total_trades": 96,
+        "win_rate": 41.66666666666667,
+        "net_pnl": -4695.319216,
+        "profit_factor": 0.2842987367354319,
+        "expectancy": -48.909575,
+        "avg_duration_seconds": 19330.6,
+        "max_drawdown_pct": 51.03,
+        "roi_pct": -46.95,
+        "funding_paid": 23.7935,
+        "final_equity": 4909.0126
+      },
+      "XRPUSDT": {
+        "total_trades": 94,
+        "win_rate": 53.191489361702125,
+        "net_pnl": -2655.282061,
+        "profit_factor": 0.5469034677182625,
+        "expectancy": -28.247681,
+        "avg_duration_seconds": 25179.6,
+        "max_drawdown_pct": 32.16,
+        "roi_pct": -26.55,
+        "funding_paid": 36.1783,
+        "final_equity": 6892.8982
+      }
+    },
+    "v2_1m_engine": {
+      "BTCUSDT": {
+        "total_trades": 80,
+        "win_rate": 51.24999999999999,
+        "net_pnl": -2044.284184,
+        "profit_factor": 0.521418242458678,
+        "expectancy": -25.553552,
+        "avg_duration_seconds": 44811.8,
+        "max_drawdown_pct": 26.13,
+        "roi_pct": -20.44,
+        "funding_paid": 67.3291,
+        "final_equity": 7556.843
+      },
+      "ETHUSDT": {
+        "total_trades": 93,
+        "win_rate": 48.38709677419355,
+        "net_pnl": -2071.975721,
+        "profit_factor": 0.6783989335016202,
+        "expectancy": -22.279309,
+        "avg_duration_seconds": 27939.4,
+        "max_drawdown_pct": 28.35,
+        "roi_pct": -20.72,
+        "funding_paid": 45.7888,
+        "final_equity": 7445.1487
+      },
+      "SOLUSDT": {
+        "total_trades": 94,
+        "win_rate": 40.42553191489361,
+        "net_pnl": -3495.728582,
+        "profit_factor": 0.45312259627794416,
+        "expectancy": -37.188602,
+        "avg_duration_seconds": 26249.4,
+        "max_drawdown_pct": 39.66,
+        "roi_pct": -34.96,
+        "funding_paid": 38.8668,
+        "final_equity": 6058.9294
+      },
+      "XRPUSDT": {
+        "total_trades": 94,
+        "win_rate": 45.744680851063826,
+        "net_pnl": -3254.003,
+        "profit_factor": 0.4931236460950552,
+        "expectancy": -34.617053,
+        "avg_duration_seconds": 23845.5,
+        "max_drawdown_pct": 37.28,
+        "roi_pct": -32.54,
+        "funding_paid": 39.7783,
+        "final_equity": 6277.7651
+      }
+    }
+  }
+}

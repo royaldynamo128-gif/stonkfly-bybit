@@ -50,6 +50,14 @@ class ContinuousOptimizer:
     1.5x fee stress tests on recorded market candles, and safely applies only validated improvements.
     """
 
+    # Hardening constants: the v1 optimizer deployed parameters validated on
+    # as few as zero in-sample trades from a 60-candle window every 60s —
+    # a parameter random-walk. These floors make deployment conservative.
+    MIN_TRADES_FOR_DEPLOYMENT = 30
+    MIN_CANDLES_FOR_CYCLE = 1500      # ~25 hours of 1m candles
+    MAX_DEPLOYMENTS_PER_DAY = 3
+    MIN_CYCLE_INTERVAL_SECONDS = 3600.0
+
     def __init__(
         self,
         run_dir: Path,
@@ -65,6 +73,8 @@ class ContinuousOptimizer:
         self.last_run_time: float = 0.0
         self.total_evaluations: int = 0
         self.total_deployments: int = 0
+        self._deployment_days: dict = {}
+        self._load_active_params()
 
         # Baseline Quantitative Parameters for 100x Linear Contracts
         self.current_params: Dict[str, Any] = {
@@ -114,6 +124,11 @@ class ContinuousOptimizer:
         4. Run walk-forward backtest and 1.5x fee stress test.
         5. Validate against strict net profitability and drawdown criteria.
         6. Record in improvement ledger and deploy if approved.
+
+        HONEST SCOPE NOTE: the fast backtest below is a momentum-proxy engine,
+        NOT the fly brain or the trend engine. It can only tune the generic
+        risk parameters (TP/SL distances, cooldowns, cost hurdles); it cannot
+        and must not be read as validating the strategy itself.
         """
         self.last_run_time = time.time()
         self.total_evaluations += 1
@@ -122,12 +137,26 @@ class ContinuousOptimizer:
         diagnosis = self.diagnose_weaknesses(learning_history)
         weaknesses = diagnosis.get("weaknesses", [])
 
-        if not market_candles or len(market_candles) < 30:
+        if not market_candles or len(market_candles) < self.MIN_CANDLES_FOR_CYCLE:
             return {
                 "status": "AWAITING_CANDLE_DATA",
                 "diagnosis": diagnosis,
                 "deployed_improvement": None,
+                "note": f"Need >= {self.MIN_CANDLES_FOR_CYCLE} candles (have {len(market_candles or [])})",
             }
+
+        # Daily deployment cap
+        day = int(time.time() // 86400)
+        if self._deployment_days.get(day, 0) >= self.MAX_DEPLOYMENTS_PER_DAY:
+            return {
+                "status": "DEPLOYMENT_CAP_REACHED",
+                "diagnosis": diagnosis,
+                "deployed_improvement": None,
+            }
+
+        def _enough_trades(m: Dict[str, Any]) -> bool:
+            return m.get("total_trades", 0) >= self.MIN_TRADES_FOR_DEPLOYMENT
+
 
         # 2. Walk-Forward Partition: 70% In-Sample (Train), 30% Out-of-Sample (Test)
         split_idx = int(len(market_candles) * 0.70)
@@ -138,6 +167,15 @@ class ContinuousOptimizer:
         base_is = self.backtest_parameters(self.current_params, train_candles, current_equity, fee_mult=1.0)
         base_oos = self.backtest_parameters(self.current_params, test_candles, current_equity, fee_mult=1.0)
         base_stress = self.backtest_parameters(self.current_params, test_candles, current_equity, fee_mult=1.5)
+
+        # 3b. Minimum trade counts on the benchmark slices
+        if not _enough_trades(base_is) and not _enough_trades(base_oos):
+            return {
+                "status": "INSUFFICIENT_TRADE_SAMPLE",
+                "diagnosis": diagnosis,
+                "deployed_improvement": None,
+                "note": f"Baseline produced < {self.MIN_TRADES_FOR_DEPLOYMENT} trades; refusing to optimize on noise",
+            }
 
         # 4. Formulate candidate variations based on diagnosed weaknesses
         candidates = self.generate_candidates(weaknesses)
@@ -155,6 +193,9 @@ class ContinuousOptimizer:
             cand_oos = self.backtest_parameters(test_params, test_candles, current_equity, fee_mult=1.0)
             # 1.5x Fee Stress Test on Out-of-Sample
             cand_stress = self.backtest_parameters(test_params, test_candles, current_equity, fee_mult=1.5)
+
+            if not _enough_trades(cand_is) or not _enough_trades(cand_oos):
+                continue  # candidate trades too few to mean anything
 
             # 5. Strict Walk-Forward Validation Gate
             passed, reason = self.validate_candidate_walk_forward(
@@ -209,6 +250,7 @@ class ContinuousOptimizer:
                 self.current_params[cand_param] = cand_val
                 self.save_active_params()
                 self.total_deployments += 1
+                self._deployment_days[day] = self._deployment_days.get(day, 0) + 1
                 record["deployed"] = True
                 deployed_record = record
                 logger.info(

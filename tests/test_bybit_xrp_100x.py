@@ -26,6 +26,16 @@ from stonkfly.composite_display import generate_composite_frame
 from stonkfly.config import Settings
 
 
+def _net_ok():
+    try:
+        import requests
+        requests.get("https://api-demo.bybit.com/v5/market/time", timeout=5)
+        return True
+    except Exception:
+        return False
+
+
+@pytest.mark.skipif(not _net_ok(), reason="Bybit demo API unreachable")
 def test_xrp_instrument_and_100x_leverage():
     """Verify that Bybit Demo XRPUSDT permits 100x leverage."""
     client = BybitDemoClient()
@@ -51,8 +61,9 @@ def test_market_preprocessor_multi_timeframe_and_context():
     pp = MarketPreprocessor(gate_threshold=0.25)
 
     # 1. Provide 30 1m candles
+    base_ts = 1_700_000_000_000
     klines = [
-        {"start": 1000 * 60 * i, "open": 1.35, "high": 1.36, "low": 1.34, "close": 1.352 + i * 0.0002, "volume": 500}
+        {"start": base_ts + 60_000 * i, "open": 1.35, "high": 1.36, "low": 1.34, "close": 1.352 + i * 0.0002, "volume": 500}
         for i in range(30)
     ]
     pp.update_candles(klines)
@@ -97,13 +108,32 @@ def test_adaptive_information_gating():
     assert delta_3 >= 0.25
 
 
+def _feats(**over):
+    base = {
+        "price": 1.35, "bid": 1.35, "ask": 1.3501, "spread_bps": 1.0, "spread": 0.0001,
+        "imbalance": 0.2, "book_depth": 8000.0,
+        "volatility_pct": 0.0006, "volatility": 0.06,
+        "atr_pct": 0.001, "atr_slow_pct": 0.003, "atr_15m_pct": 0.003,
+        "rsi": 55.0, "ema_slope": 0.0004, "adx": 28.0,
+        "momentum_5m": 0.08, "momentum_30m": 0.2, "momentum_60m": 0.3,
+        "momentum_240m": 0.4, "momentum_360m": 0.5, "trend_5m": 0.4, "trend_15m": 0.5,
+        "volume_z": 1.0, "body_ratio": 0.6, "range_position": 0.8,
+        "context_bias": 0.0, "context_regime": "NEUTRAL_CONSOLIDATION",
+        "market_state": "TREND_UP", "atr": 0.00135, "atr_slow": 0.00405,
+        "prior_hi20": 1.38, "prior_lo20": 1.32, "breakout_up": False, "breakout_dn": False,
+    }
+    base.update(over)
+    return base
+
+
 def test_risk_engine_100x_protections():
-    """Verify 100x leverage risk controls: stop loss, trailing profit, and liquidation guard."""
-    risk = RiskEngine100x(symbol="XRPUSDT")
+    """Verify risk controls: stop loss, trailing profit, and liquidation guard."""
+    risk = RiskEngine100x(symbol="XRPUSDT", profile="scalp", cooldown_seconds=0.0)
+    risk.base_order_qty = 10.0
     now = time.time()
 
-    # 1. Entry
-    act = risk.evaluate("BUY", 1.3500, 1.3500, now)
+    # 1. Entry (v2 requires features for the cost hurdle)
+    act = risk.evaluate("BUY", 1.3500, 1.3500, now, features=_feats())
     assert act["action"] == "ENTER_LONG"
     assert act["side"] == "Buy"
     assert act["qty"] == 10.0
@@ -116,15 +146,18 @@ def test_risk_engine_100x_protections():
     assert risk.side == "LONG"
     assert risk.size == 10.0
 
-    # 3. Stop-Loss Trigger (0.4% adverse move to 1.3440)
+    # 3. Stop-Loss Trigger (fixed 0.4% geometry: adverse move to 1.3440)
+    risk.min_stop_loss_pct = 0.004
+    risk.max_stop_loss_pct = 0.004
+    risk.active_sl_pct = 0.004
     sl_act = risk.evaluate("HOLD", 1.3440, 1.3440, now + 10)
     assert sl_act["action"] == "STOP_LOSS"
     assert sl_act["side"] == "Sell"
     assert sl_act["reduce_only"] is True
 
-    # 4. Trailing Take-Profit Trigger (pump to 1.3580, then pull back to 1.3540)
-    risk.highest_price = 1.3580  # +0.59% gain (exceeds trailing activation 0.4%)
-    tp_act = risk.evaluate("HOLD", 1.3540, 1.3540, now + 20)
+    # 4. Trailing Take-Profit (pump past +1R=0.4%, pull back below trail 0.8R)
+    risk.highest_price = 1.3600  # +0.74% peak (trailing active at +0.4%)
+    tp_act = risk.evaluate("HOLD", 1.3520, 1.3520, now + 20)
     assert tp_act["action"] == "TRAILING_PROFIT"
     assert tp_act["side"] == "Sell"
 
@@ -196,24 +229,22 @@ def test_composite_frame_shape_and_dtype():
 
 
 def test_dynamic_capital_sizing():
-    """Verify that dynamic sizing calculates correct quantities from available balance without leaving idle capital."""
-    risk = RiskEngine100x(symbol="XRPUSDT", target_leverage=100.0)
+    """v2 risk-fraction sizing: notional = equity * risk / stop_distance."""
+    risk = RiskEngine100x(symbol="XRPUSDT", profile="scalp", target_leverage=100.0)
+    risk.stop_loss_pct = 0.004  # fixed geometry for the assertion
 
-    # 1. $10 equity, $10 available at $1.35 XRP price
-    res1 = risk.calculate_dynamic_sizing(available_balance=10.0, current_equity=10.0, mark_price=1.35)
-    assert res1["usable_margin"] == 8.5  # 85% of $10
-    assert res1["buying_power"] == 850.0  # 100x
-    assert res1["max_exposure_qty"] > 600.0  # ~629.6 XRP
-    assert res1["base_order_qty"] > 300.0  # ~314.8 XRP
-    assert risk.base_order_qty == res1["base_order_qty"]
+    # 1. $10k equity, 2% risk at 0.4% stop -> notional $50k -> ~37k XRP at 1.35
+    res1 = risk.calculate_dynamic_sizing(available_balance=10_000.0, current_equity=10_000.0, mark_price=1.35)
+    assert 30_000.0 < res1["base_order_qty"] < 45_000.0
+    assert res1["max_exposure_qty"] >= res1["base_order_qty"]
 
-    # 2. $1000 equity
-    res2 = risk.calculate_dynamic_sizing(available_balance=1000.0, current_equity=1000.0, mark_price=1.35)
-    assert res2["usable_margin"] == 850.0
-    assert res2["buying_power"] == 85000.0
-    assert res2["max_exposure_qty"] > 60000.0
+    # 2. Trend profile: low leverage cap -> far smaller notional
+    risk_t = RiskEngine100x(symbol="XRPUSDT", profile="trend", target_leverage=100.0)
+    res2 = risk_t.calculate_dynamic_sizing(available_balance=10_000.0, current_equity=10_000.0, mark_price=1.35)
+    # margin cap = 10k * 0.25 * 5x = $12.5k notional -> ~9.2k XRP
+    assert res2["base_order_qty"] < 12_000.0
 
-    # 3. Capital too low to meet $5 min notional (e.g. $0.02 available)
+    # 3. Capital too low to meet the $5 min notional
     res3 = risk.calculate_dynamic_sizing(available_balance=0.02, current_equity=0.02, mark_price=1.35)
     assert res3["base_order_qty"] == 0.0
     assert res3["max_exposure_qty"] == 0.0
@@ -221,7 +252,8 @@ def test_dynamic_capital_sizing():
 
 def test_risk_engine_cooldown_and_completion():
     """Verify entry cooldown prevents rapid churning, while stops exit immediately."""
-    risk = RiskEngine100x(symbol="XRPUSDT", cooldown_seconds=60.0)
+    risk = RiskEngine100x(symbol="XRPUSDT", profile="scalp", cooldown_seconds=60.0)
+    risk.base_order_qty = 10.0
     now = 1000000.0
 
     # Entry order placed
@@ -229,15 +261,15 @@ def test_risk_engine_cooldown_and_completion():
     assert risk.last_trade_time == now
 
     # 10s later, new entry is rejected by cooldown
-    act_cooled = risk.evaluate("BUY", 1.3500, 1.3500, now + 10.0)
+    act_cooled = risk.evaluate("BUY", 1.3500, 1.3500, now + 10.0, features=_feats())
     assert act_cooled["action"] == "HOLD"
     assert "cooldown" in act_cooled["reason"].lower()
 
     # 65s later, cooldown has expired
-    act_ready = risk.evaluate("BUY", 1.3500, 1.3500, now + 65.0)
+    act_ready = risk.evaluate("BUY", 1.3500, 1.3500, now + 65.0, features=_feats())
     assert act_ready["action"] == "ENTER_LONG"
 
-    # Trade completion updates metrics
+    # Trade completion updates metrics (via the unified metrics layer)
     risk.record_trade_completion(realized_pnl=0.25, duration_seconds=50.0, now=now + 115.0, fee=0.005)
     metrics = risk.get_metrics()
     assert metrics["total_trades"] == 1
@@ -268,9 +300,9 @@ def test_bybit_set_trading_stop_formatting(monkeypatch):
     assert res["status"] == "ok"
     assert captured_payload["endpoint"] == "/v5/position/trading-stop"
     assert captured_payload["data"]["symbol"] == "XRPUSDT"
-    assert captured_payload["data"]["takeProfit"] == "1.3800"
-    assert captured_payload["data"]["stopLoss"] == "1.3400"
-    assert captured_payload["data"]["trailingStop"] == "0.0050"
+    assert captured_payload["data"]["takeProfit"] == "1.38"
+    assert captured_payload["data"]["stopLoss"] == "1.34"
+    assert captured_payload["data"]["trailingStop"] == "0.005"
     assert captured_payload["data"]["tpslMode"] == "Full"
 
 
@@ -369,13 +401,15 @@ def test_pipeline_monitor_and_parameter_reloading():
     from stonkfly.risk_engine_100x import RiskEngine100x
     from stonkfly.bybit_client import BybitDemoClient
 
-    # 1. Parameter hot-reloading
-    risk = RiskEngine100x(symbol="XRPUSDT", take_profit_pct=0.010, cooldown_seconds=180.0)
-    assert risk.take_profit_pct == 0.010
-    risk.reload_parameters({"take_profit_pct": 0.015, "cooldown_seconds": 240.0, "stop_loss_pct": 0.005})
-    assert risk.take_profit_pct == 0.015
+    # 1. Parameter hot-reloading (v2: ATR multipliers + clamps + cooldown)
+    risk = RiskEngine100x(symbol="XRPUSDT", profile="scalp", cooldown_seconds=180.0)
+    risk.reload_parameters({"atr_tp_mult": 2.8, "cooldown_seconds": 240.0, "atr_sl_mult": 1.4})
+    assert risk.atr_tp_mult == 2.8
     assert risk.cooldown_seconds == 240.0
-    assert risk.stop_loss_pct == 0.005
+    assert risk.atr_sl_mult == 1.4
+    # Invalid/non-positive values are ignored
+    risk.reload_parameters({"cooldown_seconds": -5, "atr_sl_mult": "bad"})
+    assert risk.cooldown_seconds == 240.0
 
     # 2. BybitDemoClient closed PnL method
     client = BybitDemoClient()

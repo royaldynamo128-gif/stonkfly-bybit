@@ -6,7 +6,10 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from decimal import Decimal
 
+import numpy as np
+
 from .config import D
+from .display import market_frame
 
 
 @dataclass(frozen=True)
@@ -134,6 +137,11 @@ class CoinbaseMarket:
             self.history[p].append(float((q.bid + q.ask) / 2))
             self.history[p] = self.history[p][-120:]
 
+    def get_frame(self, product, quotes):
+        """Renders the 320x180 sensory chart for the fly brain (paper mode)."""
+        q = quotes[product]
+        return market_frame(product, self.history[product], q.bid, q.ask)
+
 
 class FixtureMarket:
     """Deterministic prices for offline verification, never used in live mode."""
@@ -144,7 +152,11 @@ class FixtureMarket:
         self.history = {p: [] for p in products}
 
     def snapshot(self):
-        base = {"BTC-USDC": 60000, "ETH-USDC": 2500, "SOL-USDC": 100}
+        base = {
+            "BTC-USDC": 60000, "ETH-USDC": 2500, "SOL-USDC": 100,
+            "XRPUSDT": 1.35, "XRP-USDT": 1.35, "BTCUSDT": 60000,
+            "ETHUSDT": 2500, "SOLUSDT": 100,
+        }
         quotes = {}
         for j, p in enumerate(self.products):
             price = D(base[p]) * D(1 + 0.025 * math.sin(self.tick * 0.6 + j))
@@ -168,3 +180,4 @@ class FixtureMarket:
         return quotes
 
     record = CoinbaseMarket.record
+    get_frame = CoinbaseMarket.get_frame

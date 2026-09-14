@@ -24,7 +24,7 @@ def up(value, step):
 
 @dataclass(frozen=True)
 class Settings:
-    products: tuple[str, ...] = ("BTCUSDT",)
+    products: tuple[str, ...] = ("XRPUSDT",)
     capital: str = "1000"
     order_limit: str = "80"
     loss_stop: str = "50"
@@ -44,7 +44,11 @@ class Settings:
     learning: bool = True
 
     def __post_init__(self):
-        valid_products = {"XRPUSDT", "XRP-USDT", "BTCUSDT", "BTC-USDT", "BTC-USDC", "ETH-USDC", "SOL-USDC"}
+        valid_products = {
+            "XRPUSDT", "XRP-USDT", "BTCUSDT", "BTC-USDT", "BTC-USDC",
+            "ETHUSDT", "ETH-USDT", "ETH-USDC", "SOLUSDT", "SOL-USDC",
+            "BNBUSDT", "DOGEUSDT", "ADAUSDT",
+        }
         if (
             not self.products
             or len(set(self.products)) != len(self.products)

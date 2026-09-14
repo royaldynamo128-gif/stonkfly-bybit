@@ -13,6 +13,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from pathlib import Path as _P
+GRAPH_READY = (_P("data/graph.npz").exists())
+
 from stonkfly.bybit_client import BybitDemoClient, DEMO_DOMAIN
 from stonkfly.bybit_broker import BybitDemoBroker
 from stonkfly.bybit_market import BybitMarket
@@ -110,6 +113,7 @@ def test_emergency_stop_file():
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+@pytest.mark.skipif(not GRAPH_READY, reason="connectome not prepared (run: python -m stonkfly prepare)")
 def test_plasticity_checkpoint_recovery():
     """Verify that FlyController memory checkpoint saves and restores faithfully."""
     tmpdir = Path(tempfile.mkdtemp())

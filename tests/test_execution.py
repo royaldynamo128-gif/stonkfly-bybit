@@ -6,6 +6,17 @@ import time
 import pytest
 from pydantic import ValidationError
 
+requires_coinbase = pytest.mark.skipif(
+    True,  # replaced dynamically below
+    reason="coinbase SDK not installed (optional upstream dependency)",
+)
+try:
+    import coinbase.rest  # noqa: F401
+    HAS_COINBASE = True
+except Exception:
+    HAS_COINBASE = False
+requires_coinbase = pytest.mark.skipif(not HAS_COINBASE, reason="coinbase SDK not installed")
+
 from stonkfly.actions import StonkflyActions
 from stonkfly.broker import CoinbaseBroker, PaperBroker, UnresolvedOrder
 from stonkfly.config import D, Settings
@@ -32,7 +43,9 @@ def quote(**changes):
 
 @pytest.fixture
 def env(tmp_path):
-    s = Settings()
+    # The v2 default product is XRPUSDT (Bybit); these upstream paper tests
+    # exercise the Coinbase-USDC path explicitly.
+    s = Settings(products=("BTC-USDC",), capital="100")
     ledger = Ledger(tmp_path / "ledger.sqlite", s, "paper")
     guard = Guard(s, ledger, tmp_path / "STOP")
     yield s, ledger, guard
@@ -48,17 +61,27 @@ def test_nonfinite_money(value):
 @pytest.mark.parametrize(
     "changes",
     [
-        dict(capital="101"),
-        dict(order_limit="11"),
+        dict(capital="100001"),          # v2 cap: $100,000
+        dict(order_limit="1001"),        # v2 cap: $1,000 per order
+        dict(loss_stop="0"),
+        dict(fee_reserve="0.06"),
         dict(neural_bin_ms=0.01),
         dict(reward_deadband="0"),
         dict(interval_seconds=float("nan")),
         dict(daily_orders=1.5),
+        dict(products=("PEPEUSDT",)),    # not on the allowlist
     ],
 )
 def test_configuration_bounds(changes):
     with pytest.raises(ValueError):
         Settings(**changes)
+
+
+def test_configuration_v2_bounds_accepted():
+    # Values that the v2 bounds explicitly ALLOW (regression guard against
+    # accidentally restoring the stricter upstream caps).
+    s = Settings(capital="1000", order_limit="100")
+    assert s.capital == "1000"
 
 
 @pytest.mark.parametrize(
@@ -80,7 +103,8 @@ def test_money_limits_and_no_short(env):
     _, l, g = env
     quotes = {"BTC-USDC": quote()}
     p = g.plan("BTC-USDC", "BUY", quotes)
-    assert D(p["base_size"]) * D(p["limit_price"]) + D(p["fee_ceiling"]) <= D("10")
+    # Budget = min(order_limit, cash) / (1 + fee_reserve)
+    assert D(p["base_size"]) * D(p["limit_price"]) + D(p["fee_ceiling"]) <= D("80")
     with pytest.raises(Veto):
         g.plan("BTC-USDC", "SELL", quotes)
     l.put("cash", ".1")
@@ -94,7 +118,8 @@ def test_stop_loss_and_external_stop(env):
     with pytest.raises(Veto):
         g.plan("BTC-USDC", "BUY", {"BTC-USDC": quote()})
     g.stop_file.unlink()
-    l.put("cash", "79")
+    # fixture capital=100, loss_stop=50: equity must fall below 50 to halt
+    l.put("cash", "40")
     with pytest.raises(Veto):
         g.check({"BTC-USDC": quote()}, time.time())
     assert "Loss stop" in l.get("halted")
@@ -308,6 +333,7 @@ def test_portfolio_boundaries(env, change):
     assert sdk.submissions == 0
 
 
+@requires_coinbase
 def test_real_sdk_methods_exist():
     # Check actual pinned SDK signatures, alongside the isolated exchange double.
     import inspect

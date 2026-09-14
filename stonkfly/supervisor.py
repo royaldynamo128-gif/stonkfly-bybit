@@ -72,7 +72,7 @@ class StonkflySupervisor:
     def _log_bug(self, stage: str, component: str, symptom: str, root_cause: str, auto_repair_action: str = "NONE", verified: bool = False) -> None:
         record = {
             "timestamp": time.time(),
-            "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S IST", time.localtime()),
+            "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime()),
             "stage": stage,
             "component": component,
             "symptom": symptom,
@@ -156,7 +156,7 @@ class StonkflySupervisor:
         candles = []
         if self.client.is_authenticated() and not getattr(self.client, "ip_restricted", False):
             try:
-                kline_res = self.client.fetch_klines(symbol=self.symbol, interval="1", limit=60)
+                kline_res = self.client.fetch_klines(symbol=self.symbol, interval="1", limit=1000)
                 if kline_res.get("status") == "ok":
                     raw_list = kline_res.get("result", {}).get("list", [])
                     sorted_candles = sorted(raw_list, key=lambda c: int(c[0]))
@@ -167,7 +167,7 @@ class StonkflySupervisor:
             except Exception as e:
                 logger.debug("Failed to fetch klines for supervisor optimization: %s", e)
 
-        if now - self._last_optimization_cycle >= 60.0:
+        if now - self._last_optimization_cycle >= getattr(self.optimizer, 'MIN_CYCLE_INTERVAL_SECONDS', 3600.0):
             self._last_optimization_cycle = now
             try:
                 self._last_opt_result = self.optimizer.run_optimization_cycle(
@@ -188,7 +188,7 @@ class StonkflySupervisor:
 
         telemetry = {
             "timestamp": now,
-            "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S IST", time.localtime(now)),
+            "timestamp_iso": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(now)),
             "health": health_status,
             "issues": issues_detected,
             "environment": "Bybit Demo (api-demo.bybit.com)",
@@ -237,7 +237,7 @@ class StonkflySupervisor:
             },
             "self_improvement_summary": {
                 "total_remediations": len(self.audit_history),
-                "last_verification": time.strftime("%Y-%m-%d %H:%M:%S IST", time.localtime(now)),
+                "last_verification": time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(now)),
             },
         }
 
