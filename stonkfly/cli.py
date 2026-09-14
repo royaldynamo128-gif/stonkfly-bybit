@@ -48,7 +48,7 @@ def _rotate_events(path: Path) -> None:
         pass
 
 
-def main():
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="stonkfly")
     sub = p.add_subparsers(dest="command", required=True)
     prep = sub.add_parser("prepare")
@@ -101,8 +101,37 @@ def main():
         help="Trading instruments (default: XRPUSDT)",
     )
     run.add_argument("--neural-ms", type=float, default=500)
+    run.add_argument(
+        "--profile",
+        choices=["trend", "scalp"],
+        default=None,
+        help="Strategy profile: trend (daily swing) or scalp (100x, 1m ATR geometry)",
+    )
+    run.add_argument(
+        "--sizing-mode",
+        choices=["risk_budget", "margin_fraction"],
+        default=None,
+        help="Position sizing mode: risk_budget (safe stop-loss risk fraction) or margin_fraction (direct wallet allocation)",
+    )
+    run.add_argument(
+        "--allocation-pct",
+        type=float,
+        default=None,
+        help="Margin allocation fraction of available balance (e.g. 0.80 for 80%)",
+    )
+    run.add_argument(
+        "--risk-pct",
+        type=float,
+        default=None,
+        help="Risk per trade as a fraction of equity under risk_budget sizing (e.g. 0.05 for 5%)",
+    )
     status = sub.add_parser("status")
     status.add_argument("--out", type=Path, default=Path("runs/bybit_demo"))
+    return p
+
+
+def main():
+    p = build_parser()
     a = p.parse_args()
     from dotenv import load_dotenv
 
@@ -220,8 +249,21 @@ def main():
         instrument_meta = {}
         if hasattr(market, "meta"):
             instrument_meta = market.meta.get(primary_symbol, {})
-        # Strategy profile: "trend" (validated, default) — see stonkfly/trend.py
-        risk_engine = RiskEngine100x(symbol=primary_symbol, profile="trend")
+        # Strategy profile & dynamic capital sizing controls
+        profile = getattr(a, "profile", None) or os.environ.get("STONKFLY_PROFILE", "trend")
+        sizing_mode = getattr(a, "sizing_mode", None) or os.environ.get("STONKFLY_SIZING_MODE", "risk_budget")
+        alloc_val = getattr(a, "allocation_pct", None)
+        allocation_pct = alloc_val if alloc_val is not None else float(os.environ.get("STONKFLY_ALLOCATION_PCT", "0.35"))
+        risk_val = getattr(a, "risk_pct", None)
+        risk_pct = risk_val if risk_val is not None else float(os.environ.get("STONKFLY_RISK_PCT", "0.02"))
+
+        risk_engine = RiskEngine100x(
+            symbol=primary_symbol,
+            profile=profile,
+            allocation_fraction=allocation_pct,
+            risk_per_trade=risk_pct,
+            sizing_mode=sizing_mode,
+        )
         qty_step = float(instrument_meta.get("qty_step", 0) or 0)
         tick_size = float(instrument_meta.get("tick_size", 0) or 0)
         if qty_step > 0:
@@ -750,6 +792,7 @@ def main():
                         "base_order_qty": sizing["base_order_qty"],
                         "max_exposure_qty": sizing["max_exposure_qty"],
                         "equity_verified": equity_verified,
+                        "sizing_mode": sizing.get("sizing_mode", "risk_budget"),
                     },
                     "performance": {
                         "total_trades": risk_metrics["total_trades"],

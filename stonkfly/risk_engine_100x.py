@@ -78,6 +78,7 @@ class RiskEngine100x:
         max_risk_per_trade: float = 0.04,
         allocation_fraction: float = 0.35, # margin fraction actually deployable
         daily_loss_limit_pct: float = 0.06,# 6% daily realized loss kills trading for the day
+        sizing_mode: str = "risk_budget",  # "risk_budget" (safe, stop-loss based) or "margin_fraction" (direct wallet allocation)
         # --- legacy fixed fallbacks when ATR unavailable ---
         stop_loss_pct: float = 0.004,
         take_profit_pct: float = 0.008,
@@ -120,8 +121,9 @@ class RiskEngine100x:
         self.min_book_depth = min_book_depth
 
         # Capital & risk
+        self.sizing_mode = sizing_mode
         self.risk_per_trade = risk_per_trade
-        self.max_risk_per_trade = max_risk_per_trade
+        self.max_risk_per_trade = max(max_risk_per_trade, risk_per_trade)
         self.allocation_fraction = allocation_fraction
         self.daily_loss_limit_pct = daily_loss_limit_pct
 
@@ -139,10 +141,11 @@ class RiskEngine100x:
             # Validated configuration (train 2021-2024 PF 1.79; see
             # stonkfly/trend.py + docs/research-findings.md). Low leverage,
             # wide stops, risk-fraction sizing.
-            self.risk_per_trade = min(self.risk_per_trade, 0.015)
-            self.max_risk_per_trade = min(self.max_risk_per_trade, 0.02)
-            self.target_leverage = min(target_leverage, 5.0)
-            self.allocation_fraction = min(self.allocation_fraction, 0.25)
+            if self.sizing_mode != "margin_fraction":
+                self.risk_per_trade = min(self.risk_per_trade, 0.015)
+                self.max_risk_per_trade = min(self.max_risk_per_trade, 0.02)
+                self.target_leverage = min(target_leverage, 5.0)
+                self.allocation_fraction = min(self.allocation_fraction, 0.25)
             self.max_hold_seconds = 14 * 86400.0
             self.cooldown_seconds = max(self.cooldown_seconds, 3 * 86400.0)
             # Wide daily-scale stops: clamps expanded for the trend profile
@@ -237,7 +240,10 @@ class RiskEngine100x:
         usable_margin = max(0.0, float(available_balance) * self.allocation_fraction)
         margin_cap_notional = usable_margin * lev
 
-        notional = max(0.0, min(target_notional, margin_cap_notional))
+        if self.sizing_mode == "margin_fraction":
+            notional = margin_cap_notional
+        else:
+            notional = max(0.0, min(target_notional, margin_cap_notional))
 
         # 3. Convert to quantity with exchange step
         raw_qty = notional / price if price > 0 else 0.0
@@ -266,6 +272,7 @@ class RiskEngine100x:
             "risk_based_notional": round(target_notional, 4),
             "capital_deployed_margin": round(deployed_margin, 4),
             "capital_utilization_pct": round(util_pct, 2),
+            "sizing_mode": self.sizing_mode,
         }
 
     def current_stop_fraction(self, features: Optional[Dict[str, Any]] = None) -> float:

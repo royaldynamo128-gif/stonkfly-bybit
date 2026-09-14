@@ -250,6 +250,36 @@ def test_dynamic_capital_sizing():
     assert res3["max_exposure_qty"] == 0.0
 
 
+def test_margin_fraction_sizing_80_percent():
+    """Verify that sizing_mode='margin_fraction' with 80% allocation deploys ~80% of available wallet margin."""
+    risk = RiskEngine100x(
+        symbol="XRPUSDT",
+        profile="scalp",
+        target_leverage=100.0,
+        allocation_fraction=0.80,
+        sizing_mode="margin_fraction",
+    )
+    # With ~$6.60 wallet balance at 100x leverage on XRP @ $1.35
+    res = risk.calculate_dynamic_sizing(available_balance=6.60, current_equity=6.60, mark_price=1.35, leverage=100.0)
+    # 80% of $6.60 = $5.28 usable margin -> $528 buying power -> ~391.1 XRP
+    assert res["usable_margin"] == 5.28
+    assert res["buying_power"] == 528.0
+    assert 385.0 < res["base_order_qty"] < 395.0
+    assert res["base_order_qty"] == res["max_exposure_qty"]
+    assert res["sizing_mode"] == "margin_fraction"
+
+
+def test_cli_sizing_arguments():
+    """Verify CLI parser options for profile, sizing-mode, allocation-pct, and risk-pct."""
+    from stonkfly.cli import build_parser
+    parser = build_parser()
+    args = parser.parse_args(["run", "--sizing-mode", "margin_fraction", "--allocation-pct", "0.80", "--risk-pct", "0.05", "--profile", "scalp"])
+    assert args.sizing_mode == "margin_fraction"
+    assert args.allocation_pct == 0.80
+    assert args.risk_pct == 0.05
+    assert args.profile == "scalp"
+
+
 def test_risk_engine_cooldown_and_completion():
     """Verify entry cooldown prevents rapid churning, while stops exit immediately."""
     risk = RiskEngine100x(symbol="XRPUSDT", profile="scalp", cooldown_seconds=60.0)
