@@ -1,0 +1,742 @@
+{
+  "generated": "2026-09-14T20:37:12Z",
+  "window": "2025-10-25 .. 2026-09-01 (final holdout, single pass, phase 2)",
+  "locked_config": {
+    "flip_exit": true,
+    "reentry_cooldown_days": 3
+  },
+  "policy": {
+    "file": "models/direction_policy.json",
+    "rules": 12,
+    "selected_on": {
+      "method": "event-study buckets; train discovery 2021-01..2024-12 + validation confirmation 2024-12..2025-10; three-way LONG/SHORT/FLAT; intersection semantics",
+      "train_window": "2021-01..2024-12",
+      "validation_window": "2024-12..2025-10",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "XRPUSDT"
+      ],
+      "de_overlap": "same-direction signals skipped while a hypothetical trade is open",
+      "guard_rails": {
+        "min_train": 15,
+        "min_val": 5,
+        "min_train_pf": 1.1,
+        "min_val_pf": 1.05
+      }
+    }
+  },
+  "per_symbol": {
+    "base": {
+      "BTCUSDT": {
+        "trades": 9,
+        "wins": 6,
+        "win_rate_pct": 66.67,
+        "profit_factor": 6.9799,
+        "net_pnl": 899.615,
+        "roi_pct": 8.996,
+        "max_drawdown_pct": 0.826,
+        "LONG": {
+          "n": 6,
+          "net": 197.13,
+          "wins": 3,
+          "pf": 2.3104,
+          "wr_pct": 50.0
+        },
+        "SHORT": {
+          "n": 3,
+          "net": 702.485,
+          "wins": 3,
+          "pf": null,
+          "wr_pct": 100.0
+        },
+        "rejections": {
+          "LONG": {
+            "REENTRY_COOLDOWN": 3
+          },
+          "SHORT": {
+            "REENTRY_COOLDOWN": 3
+          },
+          "signals": {
+            "LONG": 6,
+            "SHORT": 4
+          },
+          "executed": {
+            "LONG": 6,
+            "SHORT": 4
+          }
+        }
+      },
+      "ETHUSDT": {
+        "trades": 10,
+        "wins": 6,
+        "win_rate_pct": 60.0,
+        "profit_factor": 1.3335,
+        "net_pnl": 189.329,
+        "roi_pct": 1.893,
+        "max_drawdown_pct": 2.652,
+        "LONG": {
+          "n": 6,
+          "net": -227.5707,
+          "wins": 3,
+          "pf": 0.4564,
+          "wr_pct": 50.0
+        },
+        "SHORT": {
+          "n": 4,
+          "net": 416.8997,
+          "wins": 3,
+          "pf": 3.7967,
+          "wr_pct": 75.0
+        },
+        "rejections": {
+          "LONG": {
+            "REENTRY_COOLDOWN": 1
+          },
+          "SHORT": {
+            "REENTRY_COOLDOWN": 5
+          },
+          "signals": {
+            "LONG": 6,
+            "SHORT": 6
+          },
+          "executed": {
+            "LONG": 6,
+            "SHORT": 6
+          }
+        }
+      },
+      "SOLUSDT": {
+        "trades": 11,
+        "wins": 4,
+        "win_rate_pct": 36.36,
+        "profit_factor": 1.1586,
+        "net_pnl": 109.0602,
+        "roi_pct": 1.091,
+        "max_drawdown_pct": 4.092,
+        "LONG": {
+          "n": 6,
+          "net": -251.5918,
+          "wins": 1,
+          "pf": 0.5038,
+          "wr_pct": 16.67
+        },
+        "SHORT": {
+          "n": 5,
+          "net": 360.652,
+          "wins": 3,
+          "pf": 2.9957,
+          "wr_pct": 60.0
+        },
+        "rejections": {
+          "LONG": {
+            "REENTRY_COOLDOWN": 2
+          },
+          "SHORT": {
+            "REENTRY_COOLDOWN": 3
+          },
+          "signals": {
+            "LONG": 7,
+            "SHORT": 6
+          },
+          "executed": {
+            "LONG": 7,
+            "SHORT": 6
+          }
+        }
+      },
+      "XRPUSDT": {
+        "trades": 10,
+        "wins": 3,
+        "win_rate_pct": 30.0,
+        "profit_factor": 0.3457,
+        "net_pnl": -558.293,
+        "roi_pct": -5.583,
+        "max_drawdown_pct": 6.15,
+        "LONG": {
+          "n": 4,
+          "net": -417.2749,
+          "wins": 0,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "SHORT": {
+          "n": 6,
+          "net": -141.0181,
+          "wins": 3,
+          "pf": 0.6765,
+          "wr_pct": 50.0
+        },
+        "rejections": {
+          "LONG": {
+            "REENTRY_COOLDOWN": 3
+          },
+          "SHORT": {
+            "REENTRY_COOLDOWN": 1
+          },
+          "signals": {
+            "LONG": 4,
+            "SHORT": 7
+          },
+          "executed": {
+            "LONG": 4,
+            "SHORT": 7
+          }
+        }
+      }
+    },
+    "gated": {
+      "BTCUSDT": {
+        "trades": 6,
+        "wins": 3,
+        "win_rate_pct": 50.0,
+        "profit_factor": 2.2795,
+        "net_pnl": 183.4784,
+        "roi_pct": 1.835,
+        "max_drawdown_pct": 1.091,
+        "LONG": {
+          "n": 6,
+          "net": 183.4784,
+          "wins": 3,
+          "pf": 2.2795,
+          "wr_pct": 50.0
+        },
+        "SHORT": {
+          "n": 0,
+          "net": 0,
+          "wins": 0,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "rejections": {
+          "LONG": {},
+          "SHORT": {
+            "DIRECTION_POLICY": 16,
+            "REENTRY_COOLDOWN": 1
+          },
+          "signals": {
+            "LONG": 7,
+            "SHORT": 0
+          },
+          "executed": {
+            "LONG": 7,
+            "SHORT": 0
+          }
+        }
+      },
+      "ETHUSDT": {
+        "trades": 6,
+        "wins": 3,
+        "win_rate_pct": 50.0,
+        "profit_factor": 0.4495,
+        "net_pnl": -228.0131,
+        "roi_pct": -2.28,
+        "max_drawdown_pct": 4.142,
+        "LONG": {
+          "n": 6,
+          "net": -228.0131,
+          "wins": 3,
+          "pf": 0.4495,
+          "wr_pct": 50.0
+        },
+        "SHORT": {
+          "n": 0,
+          "net": 0,
+          "wins": 0,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "rejections": {
+          "LONG": {},
+          "SHORT": {
+            "DIRECTION_POLICY": 16,
+            "REENTRY_COOLDOWN": 2
+          },
+          "signals": {
+            "LONG": 7,
+            "SHORT": 0
+          },
+          "executed": {
+            "LONG": 7,
+            "SHORT": 0
+          }
+        }
+      },
+      "SOLUSDT": {
+        "trades": 6,
+        "wins": 1,
+        "win_rate_pct": 16.67,
+        "profit_factor": 0.5898,
+        "net_pnl": -207.8144,
+        "roi_pct": -2.078,
+        "max_drawdown_pct": 5.066,
+        "LONG": {
+          "n": 6,
+          "net": -207.8144,
+          "wins": 1,
+          "pf": 0.5898,
+          "wr_pct": 16.67
+        },
+        "SHORT": {
+          "n": 0,
+          "net": 0,
+          "wins": 0,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "rejections": {
+          "LONG": {},
+          "SHORT": {
+            "REENTRY_COOLDOWN": 2,
+            "DIRECTION_POLICY": 17
+          },
+          "signals": {
+            "LONG": 7,
+            "SHORT": 0
+          },
+          "executed": {
+            "LONG": 7,
+            "SHORT": 0
+          }
+        }
+      },
+      "XRPUSDT": {
+        "trades": 5,
+        "wins": 1,
+        "win_rate_pct": 20.0,
+        "profit_factor": 0.8886,
+        "net_pnl": -46.8816,
+        "roi_pct": -0.469,
+        "max_drawdown_pct": 4.209,
+        "LONG": {
+          "n": 5,
+          "net": -46.8816,
+          "wins": 1,
+          "pf": 0.8886,
+          "wr_pct": 20.0
+        },
+        "SHORT": {
+          "n": 0,
+          "net": 0,
+          "wins": 0,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "rejections": {
+          "LONG": {},
+          "SHORT": {
+            "DIRECTION_POLICY": 17,
+            "REENTRY_COOLDOWN": 1
+          },
+          "signals": {
+            "LONG": 5,
+            "SHORT": 0
+          },
+          "executed": {
+            "LONG": 5,
+            "SHORT": 0
+          }
+        }
+      }
+    },
+    "base_fee_stress": {
+      "BTCUSDT": {
+        "trades": 9,
+        "wins": 6,
+        "win_rate_pct": 66.67,
+        "profit_factor": 6.9035,
+        "net_pnl": 895.1466,
+        "roi_pct": 8.951,
+        "max_drawdown_pct": 0.837,
+        "LONG": {
+          "n": 6,
+          "net": 194.0711,
+          "wins": 3,
+          "pf": 2.2799,
+          "wr_pct": 50.0
+        },
+        "SHORT": {
+          "n": 3,
+          "net": 701.0754,
+          "wins": 3,
+          "pf": null,
+          "wr_pct": 100.0
+        },
+        "rejections": {
+          "LONG": {
+            "REENTRY_COOLDOWN": 3
+          },
+          "SHORT": {
+            "REENTRY_COOLDOWN": 3
+          },
+          "signals": {
+            "LONG": 6,
+            "SHORT": 4
+          },
+          "executed": {
+            "LONG": 6,
+            "SHORT": 4
+          }
+        }
+      },
+      "ETHUSDT": {
+        "trades": 10,
+        "wins": 6,
+        "win_rate_pct": 60.0,
+        "profit_factor": 1.3269,
+        "net_pnl": 185.9224,
+        "roi_pct": 1.859,
+        "max_drawdown_pct": 2.657,
+        "LONG": {
+          "n": 6,
+          "net": -229.6319,
+          "wins": 3,
+          "pf": 0.4526,
+          "wr_pct": 50.0
+        },
+        "SHORT": {
+          "n": 4,
+          "net": 415.5543,
+          "wins": 3,
+          "pf": 3.7823,
+          "wr_pct": 75.0
+        },
+        "rejections": {
+          "LONG": {
+            "REENTRY_COOLDOWN": 1
+          },
+          "SHORT": {
+            "REENTRY_COOLDOWN": 5
+          },
+          "signals": {
+            "LONG": 6,
+            "SHORT": 6
+          },
+          "executed": {
+            "LONG": 6,
+            "SHORT": 6
+          }
+        }
+      },
+      "SOLUSDT": {
+        "trades": 11,
+        "wins": 4,
+        "win_rate_pct": 36.36,
+        "profit_factor": 1.1527,
+        "net_pnl": 105.3462,
+        "roi_pct": 1.053,
+        "max_drawdown_pct": 4.11,
+        "LONG": {
+          "n": 6,
+          "net": -253.6334,
+          "wins": 1,
+          "pf": 0.5011,
+          "wr_pct": 16.67
+        },
+        "SHORT": {
+          "n": 5,
+          "net": 358.9797,
+          "wins": 3,
+          "pf": 2.9791,
+          "wr_pct": 60.0
+        },
+        "rejections": {
+          "LONG": {
+            "REENTRY_COOLDOWN": 2
+          },
+          "SHORT": {
+            "REENTRY_COOLDOWN": 3
+          },
+          "signals": {
+            "LONG": 7,
+            "SHORT": 6
+          },
+          "executed": {
+            "LONG": 7,
+            "SHORT": 6
+          }
+        }
+      },
+      "XRPUSDT": {
+        "trades": 10,
+        "wins": 3,
+        "win_rate_pct": 30.0,
+        "profit_factor": 0.3436,
+        "net_pnl": -561.466,
+        "roi_pct": -5.615,
+        "max_drawdown_pct": 6.169,
+        "LONG": {
+          "n": 4,
+          "net": -418.4501,
+          "wins": 0,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "SHORT": {
+          "n": 6,
+          "net": -143.0159,
+          "wins": 3,
+          "pf": 0.6727,
+          "wr_pct": 50.0
+        },
+        "rejections": {
+          "LONG": {
+            "REENTRY_COOLDOWN": 3
+          },
+          "SHORT": {
+            "REENTRY_COOLDOWN": 1
+          },
+          "signals": {
+            "LONG": 4,
+            "SHORT": 7
+          },
+          "executed": {
+            "LONG": 4,
+            "SHORT": 7
+          }
+        }
+      }
+    },
+    "gated_fee_stress": {
+      "BTCUSDT": {
+        "trades": 6,
+        "wins": 3,
+        "win_rate_pct": 50.0,
+        "profit_factor": 2.2495,
+        "net_pnl": 180.612,
+        "roi_pct": 1.806,
+        "max_drawdown_pct": 1.107,
+        "LONG": {
+          "n": 6,
+          "net": 180.612,
+          "wins": 3,
+          "pf": 2.2495,
+          "wr_pct": 50.0
+        },
+        "SHORT": {
+          "n": 0,
+          "net": 0,
+          "wins": 0,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "rejections": {
+          "LONG": {},
+          "SHORT": {
+            "DIRECTION_POLICY": 16,
+            "REENTRY_COOLDOWN": 1
+          },
+          "signals": {
+            "LONG": 7,
+            "SHORT": 0
+          },
+          "executed": {
+            "LONG": 7,
+            "SHORT": 0
+          }
+        }
+      },
+      "ETHUSDT": {
+        "trades": 6,
+        "wins": 3,
+        "win_rate_pct": 50.0,
+        "profit_factor": 0.4458,
+        "net_pnl": -230.0439,
+        "roi_pct": -2.3,
+        "max_drawdown_pct": 4.151,
+        "LONG": {
+          "n": 6,
+          "net": -230.0439,
+          "wins": 3,
+          "pf": 0.4458,
+          "wr_pct": 50.0
+        },
+        "SHORT": {
+          "n": 0,
+          "net": 0,
+          "wins": 0,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "rejections": {
+          "LONG": {},
+          "SHORT": {
+            "DIRECTION_POLICY": 16,
+            "REENTRY_COOLDOWN": 2
+          },
+          "signals": {
+            "LONG": 7,
+            "SHORT": 0
+          },
+          "executed": {
+            "LONG": 7,
+            "SHORT": 0
+          }
+        }
+      },
+      "SOLUSDT": {
+        "trades": 6,
+        "wins": 1,
+        "win_rate_pct": 16.67,
+        "profit_factor": 0.5869,
+        "net_pnl": -209.8849,
+        "roi_pct": -2.099,
+        "max_drawdown_pct": 5.081,
+        "LONG": {
+          "n": 6,
+          "net": -209.8849,
+          "wins": 1,
+          "pf": 0.5869,
+          "wr_pct": 16.67
+        },
+        "SHORT": {
+          "n": 0,
+          "net": 0,
+          "wins": 0,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "rejections": {
+          "LONG": {},
+          "SHORT": {
+            "REENTRY_COOLDOWN": 2,
+            "DIRECTION_POLICY": 17
+          },
+          "signals": {
+            "LONG": 7,
+            "SHORT": 0
+          },
+          "executed": {
+            "LONG": 7,
+            "SHORT": 0
+          }
+        }
+      },
+      "XRPUSDT": {
+        "trades": 5,
+        "wins": 1,
+        "win_rate_pct": 20.0,
+        "profit_factor": 0.8844,
+        "net_pnl": -48.8126,
+        "roi_pct": -0.488,
+        "max_drawdown_pct": 4.222,
+        "LONG": {
+          "n": 5,
+          "net": -48.8126,
+          "wins": 1,
+          "pf": 0.8844,
+          "wr_pct": 20.0
+        },
+        "SHORT": {
+          "n": 0,
+          "net": 0,
+          "wins": 0,
+          "pf": 0.0,
+          "wr_pct": 0.0
+        },
+        "rejections": {
+          "LONG": {},
+          "SHORT": {
+            "DIRECTION_POLICY": 17,
+            "REENTRY_COOLDOWN": 1
+          },
+          "signals": {
+            "LONG": 5,
+            "SHORT": 0
+          },
+          "executed": {
+            "LONG": 5,
+            "SHORT": 0
+          }
+        }
+      }
+    }
+  },
+  "pooled": {
+    "base": {
+      "n": 40,
+      "w": 19,
+      "gp": 2898.786427841723,
+      "gl": 2259.0751907514996,
+      "net": 639.7111999999998,
+      "LONG": {
+        "n": 22,
+        "net": -699.3074,
+        "gp": 0.0,
+        "gl": 0.0,
+        "w": 7
+      },
+      "SHORT": {
+        "n": 18,
+        "net": 1339.0186,
+        "gp": 0.0,
+        "gl": 0.0,
+        "w": 12
+      }
+    },
+    "gated": {
+      "n": 23,
+      "w": 8,
+      "gp": 1185.8836530366932,
+      "gl": 1485.1144102583826,
+      "net": -299.2307,
+      "LONG": {
+        "n": 23,
+        "net": -299.2307,
+        "gp": 0.0,
+        "gl": 0.0,
+        "w": 8
+      },
+      "SHORT": {
+        "n": 0,
+        "net": 0.0,
+        "gp": 0.0,
+        "gl": 0.0,
+        "w": 0
+      }
+    },
+    "base_fee_stress": {
+      "n": 40,
+      "w": 19,
+      "gp": 2890.5145221078233,
+      "gl": 2265.565345668939,
+      "net": 624.9491999999999,
+      "LONG": {
+        "n": 22,
+        "net": -707.6443,
+        "gp": 0.0,
+        "gl": 0.0,
+        "w": 7
+      },
+      "SHORT": {
+        "n": 18,
+        "net": 1332.5935,
+        "gp": 0.0,
+        "gl": 0.0,
+        "w": 12
+      }
+    },
+    "gated_fee_stress": {
+      "n": 23,
+      "w": 8,
+      "gp": 1181.7730116672863,
+      "gl": 1489.902378557022,
+      "net": -308.12940000000003,
+      "LONG": {
+        "n": 23,
+        "net": -308.12940000000003,
+        "gp": 0.0,
+        "gl": 0.0,
+        "w": 8
+      },
+      "SHORT": {
+        "n": 0,
+        "net": 0.0,
+        "gp": 0.0,
+        "gl": 0.0,
+        "w": 0
+      }
+    }
+  }
+}

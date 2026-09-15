@@ -46,11 +46,40 @@ DATA = Path(os.environ["STONKFLY_DATA"])
 sys.path.insert(0, str(ROOT))
 
 
+def _empty_static():
+    """Safe placeholders when the fly-connectome dataset is absent. The
+    trading/telemetry panels work without it; only the brain visualization
+    renders empty (documented degradation, never a crash)."""
+    meta = {
+        "available": False,
+        "n": 0,
+        "superclasses": [],
+        "superclass_sizes": [],
+        "type_names": [],
+        "groups": {k: [] for k in ("dnp20_L", "dnp20_R", "gate", "reward",
+                                   "aversive", "mbon", "kc", "retina", "r8")},
+        "retina_uv": [], "r8_uv": [], "r8_channel": [],
+        "measured_positions": 0, "inferred_positions": 0, "unplaced": 0,
+        "bounds_min": [0.0, 0.0, 0.0], "bounds_max": [1.0, 1.0, 1.0],
+    }
+    return (np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.uint8),
+            np.zeros(0, dtype=np.uint16), meta)
+
+
 def build_static():
-    """Neuron positions, superclasses and identified groups; cached on disk."""
+    """Neuron positions, superclasses and identified groups; cached on disk.
+    Degrades to empty placeholders when the connectome dataset is missing
+    (fresh unpack without data/graph.npz) instead of crashing the server."""
     if (CACHE / "static.npz").exists() and (CACHE / "meta.json").exists():
         z = np.load(CACHE / "static.npz")
         return z["pos"], z["sc"], z["type"], json.loads((CACHE / "meta.json").read_text())
+    if not ((DATA / "graph.npz").exists() and (DATA / "annotations.feather").exists()):
+        print(
+            f"Note: connectome dataset not found under {DATA} — "
+            "brain visualization disabled; trading/telemetry panels unaffected.",
+            flush=True,
+        )
+        return _empty_static()
     import pyarrow.feather as feather
 
     from stonkfly.neural.visual import projection
@@ -143,10 +172,13 @@ def build_static():
 
 
 def hop_distance():
-    """Synaptic hops from the photoreceptors (R1-R6 and R8). 255 = unreachable."""
+    """Synaptic hops from the photoreceptors (R1-R6 and R8). 255 = unreachable.
+    Empty array when the connectome dataset is absent (see build_static)."""
     path = CACHE / "hop.npy"
     if path.exists():
         return np.load(path)
+    if not (DATA / "graph.npz").exists() or META is None or not META.get("groups"):
+        return np.zeros(0, dtype=np.uint8)
     g = np.load(DATA / "graph.npz")
     ptr, post = g["ptr"], g["post"]
     n = len(ptr) - 1
@@ -168,7 +200,7 @@ def hop_distance():
 
 
 POS, SC, TYPE, META = build_static()
-HOP = hop_distance()
+HOP = hop_distance() if len(POS) else np.zeros(0, dtype=np.uint8)
 _checkpoint = {"key": None}
 
 
@@ -252,6 +284,33 @@ def read_jsonl_tail(path: Path, limit: int = 50) -> list:
         return []
 
 
+def trades_history(limit: int = 500) -> dict:
+    """Per-trade history from learning_audit.jsonl (the SAME records the
+    fly-brain learning loop trains on) with a server-side recomputed summary
+    from stonkfly.metrics — the dashboard never invents its own math."""
+    rows = []
+    path = RUN / "learning_audit.jsonl"
+    if path.exists():
+        try:
+            lines = [l for l in path.read_text().splitlines() if l.strip()]
+            for line in lines[-limit:]:
+                try:
+                    rows.append(json.loads(line))
+                except Exception:
+                    pass
+        except Exception:
+            rows = []
+    summary = None
+    if rows:
+        try:
+            sys.path.insert(0, str(ROOT))
+            from stonkfly.metrics import compute_metrics
+            summary = compute_metrics(rows)
+        except Exception:
+            summary = None
+    return {"trades": rows, "summary": summary}
+
+
 def state():
     # Events use the CURRENT row schema (v2): quote/position/capital/
     # performance/neural/context/execution. Metrics come from the unified
@@ -325,6 +384,11 @@ def state():
     profit_factor = perf_block.get("profit_factor", "0.00")
     expectancy = perf_block.get("expectancy", "+0.0000")
     max_dd = perf_block.get("drawdown", "0.00%")
+    # Directional breakdown + rejection diagnostics (authoritative source:
+    # stonkfly.metrics.direction_stats via the run loop's performance block)
+    direction_stats = perf_block.get("direction_stats", {}) or {}
+    direction_diag = perf_block.get("direction_diagnostics", {}) or {}
+    policy = (latest_data.get("neural", {}) or {}).get("direction_policy", {}) or {}
 
     telem = {}
     if (RUN / "telemetry.json").exists():
@@ -405,6 +469,14 @@ def state():
         "win_rate": str(win_rate),
         "max_drawdown": str(max_dd),
         "total_trades": total_trades,
+        "direction_stats": direction_stats,
+        "direction_diagnostics": direction_diag,
+        "direction_policy": {
+            "applied": policy.get("applied", False),
+            "preferred": policy.get("preferred", "BOTH"),
+            "reason": policy.get("reason", ""),
+            "context": policy.get("context", {}),
+        },
         "last_decision": neural_info.get("side", latest_event.get("side", "HOLD")),
         "last_stimulus": neural_info.get("stimulus", latest_event.get("stimulus", "none")),
         "changed_edges": neural_info.get("memory", {}).get("changed_edges", latest_event.get("changed_edges", 0)),
@@ -495,6 +567,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(TYPE.tobytes(), "application/octet-stream", True)
         if route == "/state.json":
             return self.send(json.dumps(state()).encode(), "application/json")
+        if route == "/trades.json":
+            return self.send(json.dumps(trades_history()).encode(), "application/json")
         if route == "/bug_ledger.json":
             return self.send(json.dumps(read_jsonl_tail(RUN / "bug_ledger.jsonl", 50)).encode(), "application/json")
         if route == "/improvement_ledger.json":

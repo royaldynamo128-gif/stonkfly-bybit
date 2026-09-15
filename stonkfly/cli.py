@@ -280,10 +280,41 @@ def main():
         risk_engine._calc.add_trades(learning_loop.recent_trades)
 
         # Daily trend monitor (proposal source + fly-brain alignment gate)
+        # Direction-policy switch (default OFF):
+        #   The policy (models/direction_policy.json) was selected on
+        #   TRAIN 2021-01..2024-12 + VALIDATION 2024-12..2025-10 and improved
+        #   the validation window (+46% net). The final holdout
+        #   (2025-10..2026-09, bear regime — docs/final-validation-phase2.json)
+        #   showed its one-sided LONG-only rules vetoed every SHORT entry and
+        #   degraded pooled results (PF 1.28 -> 0.80): the "SHORT breakouts on
+        #   majors lose" pattern did not survive the regime shift. Default OFF
+        #   is the conservative, evidence-based choice; set
+        #   STONKFLY_DIRECTION_POLICY=on to enable the gate for research.
         trend_monitor = None
+        direction_policy = None
+        policy_enabled = os.environ.get("STONKFLY_DIRECTION_POLICY", "off").strip().lower() in ("on", "1", "true", "yes")
         if use_bybit and hasattr(market, "client"):
             from .trend_live import DailyTrendMonitor
-            trend_monitor = DailyTrendMonitor(market.client, primary_symbol)
+            if policy_enabled:
+                try:
+                    from .direction_intel import DirectionPolicy
+                    direction_policy = DirectionPolicy.load(
+                        Path(__file__).resolve().parent.parent / "models" / "direction_policy.json"
+                    )
+                    if direction_policy is not None:
+                        logger.info(
+                            "Direction policy loaded: %d rules (selected on %s)",
+                            len(direction_policy.rules),
+                            direction_policy.meta.get("selected_on", {}).get("validation_window", "?"),
+                        )
+                except Exception as e_pol:
+                    logger.warning("Direction policy load failed: %s", e_pol)
+            else:
+                logger.info(
+                    "Direction policy DISABLED (STONKFLY_DIRECTION_POLICY=off default; "
+                    "holdout evidence against one-sided rules — see docs/final-validation-phase2.json)"
+                )
+            trend_monitor = DailyTrendMonitor(market.client, primary_symbol, direction_policy=direction_policy)
             try:
                 trend_monitor.refresh(force=True)
             except Exception as e_trend:
@@ -618,9 +649,10 @@ def main():
                         neural = {**neural, "side": "HOLD"}
 
                 # 7b. Proposal combination (trend engine primary; fly brain
-                # aligned-gated; both veto-only constrained by the engine)
+                # aligned-gated; direction policy veto; engine-constrained)
                 decision_side = neural.get("side", "HOLD")
                 proposal_source = "fly_brain"
+                policy_verdict = {"applied": False, "allowed": True, "preferred": "BOTH", "reason": "no policy"}
                 if trend_state is not None:
                     sig = trend_state.get("signal", "")
                     sig_date = trend_state.get("date_ms", 0)
@@ -637,8 +669,17 @@ def main():
                         # Fly proposal counter-trend: veto (alignment gate)
                         decision_side = "HOLD"
                         proposal_source = "fly_brain_vetoed_by_trend"
+                # 7c. Condition-aware direction policy (veto-only; validated on
+                # train+validation — see models/direction_policy.json)
+                if decision_side in ("BUY", "SELL") and trend_monitor is not None:
+                    pol_side = "LONG" if decision_side == "BUY" else "SHORT"
+                    policy_verdict = trend_monitor.policy_verdict(pol_side)
+                    if policy_verdict.get("applied") and not policy_verdict.get("allowed", True):
+                        decision_side = "HOLD"
+                        proposal_source = f"{proposal_source}_vetoed_by_direction_policy"
 
                 # 8. Risk evaluation
+                risk_engine.record_direction_proposal(decision_side)
                 risk_action = risk_engine.evaluate(
                     brain_decision=decision_side,
                     current_price=float(q.bid),
@@ -676,7 +717,12 @@ def main():
                         if order_result.get("status") in ("FILLED", "SETTLED"):
                             order_result["reason"] = risk_action.get("reason", "")
                             now_ts = time.time()
-                            risk_engine.record_trade_placement(now_ts)
+                            _entry_action = str(risk_action.get("action", ""))
+                            _diag_side = (
+                                "LONG" if "LONG" in _entry_action else
+                                "SHORT" if "SHORT" in _entry_action else None
+                            )
+                            risk_engine.record_trade_placement(now_ts, side=_diag_side)
                             action_type = str(risk_action.get("action", ""))
                             is_closing = (
                                 action_type in ("STOP_LOSS", "TAKE_PROFIT", "TRAILING_PROFIT", "BREAKEVEN_STOP", "TIME_EXIT", "EXIT_TO_FLAT", "EMERGENCY_EXIT")
@@ -798,6 +844,8 @@ def main():
                         "total_trades": risk_metrics["total_trades"],
                         "winning_trades": risk_metrics["winning_trades"],
                         "losing_trades": risk_metrics["losing_trades"],
+                        "direction_stats": risk_metrics.get("direction_stats", {}),
+                        "direction_diagnostics": risk_metrics.get("direction_diagnostics", {}),
                         "win_rate": risk_metrics["win_rate"],
                         "win_rate_pct": risk_metrics["win_rate_pct"],
                         "realized_pnl": risk_metrics["net_realized_pnl"],
@@ -822,6 +870,7 @@ def main():
                         "cortex": cortex_verdict,
                         "proposal_source": proposal_source,
                         "decision_side": decision_side,
+                        "direction_policy": policy_verdict,
                     },
                     "trend": trend_state,
                     "context": getattr(market, "last_context", {}),

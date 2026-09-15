@@ -111,7 +111,7 @@
 
 ## 7. Validation performed (exact list)
 
-1. `pytest tests/` — **111 passed, 3 skipped** (optional Coinbase SDK), including new
+1. `pytest tests/` — **111 passed, 3 skipped** (v2 baseline; v2.1 ships 145 passed, 4 skipped — see docs/direction-intelligence.md) (optional Coinbase SDK), including new
    suites: unified metrics, no-lookahead/parity, backtest determinism, failure modes.
 2. Feature leakage: truncation-invariance test (byte-identical features).
 3. Train/serve parity: live vs trainer features ≤ 2e-7 relative.

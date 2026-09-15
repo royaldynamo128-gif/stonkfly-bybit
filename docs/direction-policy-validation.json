@@ -1,0 +1,1024 @@
+{
+  "window": "VALIDATION 2024-12 .. 2025-10 (path-dependent, real engine)",
+  "policy": {
+    "version": 2,
+    "selected_on": {
+      "method": "event-study buckets; train discovery 2021-01..2024-12 + validation confirmation 2024-12..2025-10; three-way LONG/SHORT/FLAT; intersection semantics",
+      "train_window": "2021-01..2024-12",
+      "validation_window": "2024-12..2025-10",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT",
+        "XRPUSDT"
+      ],
+      "de_overlap": "same-direction signals skipped while a hypothetical trade is open",
+      "guard_rails": {
+        "min_train": 15,
+        "min_val": 5,
+        "min_train_pf": 1.1,
+        "min_val_pf": 1.05
+      }
+    },
+    "rules": [
+      {
+        "conditions": {
+          "momentum_state": "EXPANSION_DOWN"
+        },
+        "direction": "FLAT",
+        "train": {
+          "LONG": {
+            "n": 0,
+            "wr": 0.0,
+            "pf": 0.0,
+            "expectancy": 0.0,
+            "avg_win": 0.0,
+            "avg_loss": 0.0,
+            "net": 0.0,
+            "wr_wilson_lb": 0.0
+          },
+          "SHORT": {
+            "n": 75,
+            "wr": 0.3867,
+            "wr_wilson_lb": 0.2846,
+            "pf": 0.6184,
+            "expectancy": -2.4013,
+            "avg_win": 10.066123,
+            "avg_loss": 10.261197,
+            "net": -180.097485
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 0,
+            "wr": 0.0,
+            "pf": 0.0,
+            "expectancy": 0.0,
+            "avg_win": 0.0,
+            "avg_loss": 0.0,
+            "net": 0.0,
+            "wr_wilson_lb": 0.0
+          },
+          "SHORT": {
+            "n": 14,
+            "wr": 0.2857,
+            "wr_wilson_lb": 0.1172,
+            "pf": 0.5671,
+            "expectancy": -2.735739,
+            "avg_win": 12.545407,
+            "avg_loss": 8.848198,
+            "net": -38.300351
+          }
+        },
+        "score": 0,
+        "reason": "momentum_state=EXPANSION_DOWN: all occurring directions consistently unprofitable"
+      },
+      {
+        "conditions": {
+          "dist_range": "NEAR_LOW"
+        },
+        "direction": "FLAT",
+        "train": {
+          "LONG": {
+            "n": 0,
+            "wr": 0.0,
+            "pf": 0.0,
+            "expectancy": 0.0,
+            "avg_win": 0.0,
+            "avg_loss": 0.0,
+            "net": 0.0,
+            "wr_wilson_lb": 0.0
+          },
+          "SHORT": {
+            "n": 100,
+            "wr": 0.37,
+            "wr_wilson_lb": 0.2818,
+            "pf": 0.7018,
+            "expectancy": -1.845043,
+            "avg_win": 11.733301,
+            "avg_loss": 9.819626,
+            "net": -184.504289
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 0,
+            "wr": 0.0,
+            "pf": 0.0,
+            "expectancy": 0.0,
+            "avg_win": 0.0,
+            "avg_loss": 0.0,
+            "net": 0.0,
+            "wr_wilson_lb": 0.0
+          },
+          "SHORT": {
+            "n": 24,
+            "wr": 0.2083,
+            "wr_wilson_lb": 0.0924,
+            "pf": 0.3925,
+            "expectancy": -4.113795,
+            "avg_win": 12.756162,
+            "avg_loss": 8.553257,
+            "net": -98.73108
+          }
+        },
+        "score": 0,
+        "reason": "dist_range=NEAR_LOW: all occurring directions consistently unprofitable"
+      },
+      {
+        "conditions": {
+          "momentum_state": "NEUTRAL"
+        },
+        "direction": "LONG",
+        "train": {
+          "LONG": {
+            "n": 36,
+            "wr": 0.5,
+            "wr_wilson_lb": 0.3447,
+            "pf": 2.6753,
+            "expectancy": 7.236055,
+            "avg_win": 23.110498,
+            "avg_loss": 8.638388,
+            "net": 260.497991
+          },
+          "SHORT": {
+            "n": 25,
+            "wr": 0.32,
+            "wr_wilson_lb": 0.172,
+            "pf": 0.9699,
+            "expectancy": -0.176272,
+            "avg_win": 17.776823,
+            "avg_loss": 8.624788,
+            "net": -4.406804
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 11,
+            "wr": 0.6364,
+            "wr_wilson_lb": 0.3538,
+            "pf": 3.2341,
+            "expectancy": 6.985937,
+            "avg_win": 15.891604,
+            "avg_loss": 8.598978,
+            "net": 76.845312
+          },
+          "SHORT": {
+            "n": 10,
+            "wr": 0.1,
+            "wr_wilson_lb": 0.0179,
+            "pf": 0.1837,
+            "expectancy": -6.043073,
+            "avg_win": 13.599185,
+            "avg_loss": 8.225546,
+            "net": -60.430729
+          }
+        },
+        "score": 76.84530699999999,
+        "reason": "momentum_state=NEUTRAL: only LONG validated"
+      },
+      {
+        "conditions": {
+          "liq_side": "NONE"
+        },
+        "direction": "LONG",
+        "train": {
+          "LONG": {
+            "n": 108,
+            "wr": 0.5,
+            "wr_wilson_lb": 0.4073,
+            "pf": 2.786,
+            "expectancy": 8.789815,
+            "avg_win": 27.422787,
+            "avg_loss": 9.843158,
+            "net": 949.299972
+          },
+          "SHORT": {
+            "n": 75,
+            "wr": 0.3467,
+            "wr_wilson_lb": 0.2488,
+            "pf": 0.7307,
+            "expectancy": -1.686503,
+            "avg_win": 13.198358,
+            "avg_loss": 9.584593,
+            "net": -126.487736
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 22,
+            "wr": 0.5,
+            "wr_wilson_lb": 0.3072,
+            "pf": 1.4338,
+            "expectancy": 2.049176,
+            "avg_win": 13.546298,
+            "avg_loss": 9.447946,
+            "net": 45.081866
+          },
+          "SHORT": {
+            "n": 20,
+            "wr": 0.2,
+            "wr_wilson_lb": 0.0807,
+            "pf": 0.2817,
+            "expectancy": -4.914187,
+            "avg_win": 9.633833,
+            "avg_loss": 8.551192,
+            "net": -98.283737
+          }
+        },
+        "score": 45.081872000000004,
+        "reason": "liq_side=NONE: only LONG validated"
+      },
+      {
+        "conditions": {
+          "liq_pressure": "NONE"
+        },
+        "direction": "LONG",
+        "train": {
+          "LONG": {
+            "n": 67,
+            "wr": 0.4925,
+            "wr_wilson_lb": 0.3765,
+            "pf": 2.1603,
+            "expectancy": 5.765571,
+            "avg_win": 21.794237,
+            "avg_loss": 9.791663,
+            "net": 386.293272
+          },
+          "SHORT": {
+            "n": 39,
+            "wr": 0.3333,
+            "wr_wilson_lb": 0.2063,
+            "pf": 0.9515,
+            "expectancy": -0.271484,
+            "avg_win": 15.995154,
+            "avg_loss": 8.404803,
+            "net": -10.587878
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 18,
+            "wr": 0.5,
+            "wr_wilson_lb": 0.2903,
+            "pf": 1.5171,
+            "expectancy": 2.27822,
+            "avg_win": 13.367852,
+            "avg_loss": 8.811411,
+            "net": 41.007962
+          },
+          "SHORT": {
+            "n": 17,
+            "wr": 0.1765,
+            "wr_wilson_lb": 0.0619,
+            "pf": 0.2841,
+            "expectancy": -4.717726,
+            "avg_win": 10.611595,
+            "avg_loss": 8.002581,
+            "net": -80.201343
+          }
+        },
+        "score": 41.007960000000004,
+        "reason": "liq_pressure=NONE: only LONG validated"
+      },
+      {
+        "conditions": {
+          "vol_tercile": "LOW"
+        },
+        "direction": "LONG",
+        "train": {
+          "LONG": {
+            "n": 103,
+            "wr": 0.5049,
+            "wr_wilson_lb": 0.4099,
+            "pf": 2.6907,
+            "expectancy": 8.401142,
+            "avg_win": 26.482948,
+            "avg_loss": 10.035209,
+            "net": 865.317611
+          },
+          "SHORT": {
+            "n": 50,
+            "wr": 0.42,
+            "wr_wilson_lb": 0.2937,
+            "pf": 0.8296,
+            "expectancy": -0.892384,
+            "avg_win": 10.343196,
+            "avg_loss": 9.028493,
+            "net": -44.619187
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 17,
+            "wr": 0.5294,
+            "wr_wilson_lb": 0.3096,
+            "pf": 1.4813,
+            "expectancy": 2.084776,
+            "avg_win": 12.119152,
+            "avg_loss": 9.203897,
+            "net": 35.441193
+          },
+          "SHORT": {
+            "n": 10,
+            "wr": 0.2,
+            "wr_wilson_lb": 0.0567,
+            "pf": 0.2766,
+            "expectancy": -4.679731,
+            "avg_win": 8.946226,
+            "avg_loss": 8.08622,
+            "net": -46.797311
+          }
+        },
+        "score": 35.441192,
+        "reason": "vol_tercile=LOW: only LONG validated"
+      },
+      {
+        "conditions": {
+          "funding_state": "NEUTRAL"
+        },
+        "direction": "LONG",
+        "train": {
+          "LONG": {
+            "n": 79,
+            "wr": 0.4684,
+            "wr_wilson_lb": 0.3624,
+            "pf": 1.6871,
+            "expectancy": 3.442828,
+            "avg_win": 18.049111,
+            "avg_loss": 9.424612,
+            "net": 271.983417
+          },
+          "SHORT": {
+            "n": 84,
+            "wr": 0.3571,
+            "wr_wilson_lb": 0.263,
+            "pf": 0.6404,
+            "expectancy": -2.17773,
+            "avg_win": 10.857933,
+            "avg_loss": 9.419765,
+            "net": -182.929324
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 24,
+            "wr": 0.4583,
+            "wr_wilson_lb": 0.2789,
+            "pf": 1.2258,
+            "expectancy": 1.264934,
+            "avg_win": 14.983162,
+            "avg_loss": 10.342797,
+            "net": 30.358421
+          },
+          "SHORT": {
+            "n": 24,
+            "wr": 0.2083,
+            "wr_wilson_lb": 0.0924,
+            "pf": 0.3925,
+            "expectancy": -4.113795,
+            "avg_win": 12.756162,
+            "avg_loss": 8.553257,
+            "net": -98.73108
+          }
+        },
+        "score": 30.358416,
+        "reason": "funding_state=NEUTRAL: only LONG validated"
+      },
+      {
+        "conditions": {
+          "dist_range": "NEAR_HIGH"
+        },
+        "direction": "LONG",
+        "train": {
+          "LONG": {
+            "n": 133,
+            "wr": 0.4812,
+            "wr_wilson_lb": 0.398,
+            "pf": 2.4513,
+            "expectancy": 7.643583,
+            "avg_win": 26.829087,
+            "avg_loss": 10.151666,
+            "net": 1016.596583
+          },
+          "SHORT": {
+            "n": 0,
+            "wr": 0.0,
+            "pf": 0.0,
+            "expectancy": 0.0,
+            "avg_win": 0.0,
+            "avg_loss": 0.0,
+            "net": 0.0,
+            "wr_wilson_lb": 0.0
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 26,
+            "wr": 0.4615,
+            "wr_wilson_lb": 0.2876,
+            "pf": 1.2029,
+            "expectancy": 1.097434,
+            "avg_win": 14.095964,
+            "avg_loss": 10.044164,
+            "net": 28.533281
+          },
+          "SHORT": {
+            "n": 0,
+            "wr": 0.0,
+            "pf": 0.0,
+            "expectancy": 0.0,
+            "avg_win": 0.0,
+            "avg_loss": 0.0,
+            "net": 0.0,
+            "wr_wilson_lb": 0.0
+          }
+        },
+        "score": 28.533284000000002,
+        "reason": "dist_range=NEAR_HIGH: all occurring directions validated"
+      },
+      {
+        "conditions": {
+          "trend_regime": "FLAT"
+        },
+        "direction": "LONG",
+        "train": {
+          "LONG": {
+            "n": 47,
+            "wr": 0.5319,
+            "wr_wilson_lb": 0.3923,
+            "pf": 2.5892,
+            "expectancy": 7.279779,
+            "avg_win": 22.298063,
+            "avg_loss": 9.786453,
+            "net": 342.149628
+          },
+          "SHORT": {
+            "n": 43,
+            "wr": 0.2093,
+            "wr_wilson_lb": 0.1142,
+            "pf": 0.223,
+            "expectancy": -5.893649,
+            "avg_win": 8.082373,
+            "avg_loss": 9.593185,
+            "net": -253.426925
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 5,
+            "wr": 0.8,
+            "wr_wilson_lb": 0.3755,
+            "pf": 3.1531,
+            "expectancy": 5.222469,
+            "avg_win": 9.560011,
+            "avg_loss": 12.127697,
+            "net": 26.112347
+          },
+          "SHORT": {
+            "n": 11,
+            "wr": 0.0909,
+            "wr_wilson_lb": 0.0162,
+            "pf": 0.0539,
+            "expectancy": -6.855803,
+            "avg_win": 4.293267,
+            "avg_loss": 7.97071,
+            "net": -75.413828
+          }
+        },
+        "score": 26.112345,
+        "reason": "trend_regime=FLAT: only LONG validated"
+      },
+      {
+        "conditions": {
+          "btc_regime": "FLAT"
+        },
+        "direction": "LONG",
+        "train": {
+          "LONG": {
+            "n": 86,
+            "wr": 0.4419,
+            "wr_wilson_lb": 0.3416,
+            "pf": 2.7965,
+            "expectancy": 10.365865,
+            "avg_win": 36.517951,
+            "avg_loss": 10.33787,
+            "net": 891.464392
+          },
+          "SHORT": {
+            "n": 68,
+            "wr": 0.3529,
+            "wr_wilson_lb": 0.25,
+            "pf": 0.7048,
+            "expectancy": -1.820372,
+            "avg_win": 12.316036,
+            "avg_loss": 9.53114,
+            "net": -123.785284
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 13,
+            "wr": 0.5385,
+            "wr_wilson_lb": 0.2914,
+            "pf": 1.2526,
+            "expectancy": 1.315708,
+            "avg_win": 12.117879,
+            "avg_loss": 11.286825,
+            "net": 17.104208
+          },
+          "SHORT": {
+            "n": 18,
+            "wr": 0.1667,
+            "wr_wilson_lb": 0.0584,
+            "pf": 0.188,
+            "expectancy": -5.983758,
+            "avg_win": 8.312049,
+            "avg_loss": 8.84292,
+            "net": -107.707652
+          }
+        },
+        "score": 17.104204000000003,
+        "reason": "btc_regime=FLAT: only LONG validated"
+      },
+      {
+        "conditions": {
+          "volume_tercile": "HIGH"
+        },
+        "direction": "LONG",
+        "train": {
+          "LONG": {
+            "n": 31,
+            "wr": 0.4516,
+            "wr_wilson_lb": 0.2916,
+            "pf": 2.3884,
+            "expectancy": 7.721285,
+            "avg_win": 29.411795,
+            "avg_loss": 10.141489,
+            "net": 239.35982
+          },
+          "SHORT": {
+            "n": 24,
+            "wr": 0.4167,
+            "wr_wilson_lb": 0.2447,
+            "pf": 0.9438,
+            "expectancy": -0.376336,
+            "avg_win": 15.157848,
+            "avg_loss": 11.472183,
+            "net": -9.032076
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 11,
+            "wr": 0.4545,
+            "wr_wilson_lb": 0.2127,
+            "pf": 1.1924,
+            "expectancy": 1.188066,
+            "avg_win": 16.196902,
+            "avg_loss": 11.319298,
+            "net": 13.068725
+          },
+          "SHORT": {
+            "n": 5,
+            "wr": 0.0,
+            "wr_wilson_lb": -0.0,
+            "pf": 0.0,
+            "expectancy": -7.976947,
+            "avg_win": 0.0,
+            "avg_loss": 7.976947,
+            "net": -39.884736
+          }
+        },
+        "score": 13.068726000000002,
+        "reason": "volume_tercile=HIGH: only LONG validated"
+      },
+      {
+        "conditions": {
+          "volume_tercile": "LOW"
+        },
+        "direction": "LONG",
+        "train": {
+          "LONG": {
+            "n": 46,
+            "wr": 0.5652,
+            "wr_wilson_lb": 0.4225,
+            "pf": 3.807,
+            "expectancy": 12.336052,
+            "avg_win": 29.600674,
+            "avg_loss": 10.107955,
+            "net": 567.458407
+          },
+          "SHORT": {
+            "n": 44,
+            "wr": 0.4773,
+            "wr_wilson_lb": 0.3375,
+            "pf": 1.0543,
+            "expectancy": 0.262253,
+            "avg_win": 10.668403,
+            "avg_loss": 9.239015,
+            "net": 11.539111
+          }
+        },
+        "validation": {
+          "LONG": {
+            "n": 9,
+            "wr": 0.4444,
+            "wr_wilson_lb": 0.1888,
+            "pf": 1.3492,
+            "expectancy": 1.402813,
+            "avg_win": 12.194522,
+            "avg_loss": 7.230554,
+            "net": 12.625319
+          },
+          "SHORT": {
+            "n": 9,
+            "wr": 0.1111,
+            "wr_wilson_lb": 0.0199,
+            "pf": 0.2582,
+            "expectancy": -4.340433,
+            "avg_win": 13.599185,
+            "avg_loss": 6.582885,
+            "net": -39.063895
+          }
+        },
+        "score": 12.625317,
+        "reason": "volume_tercile=LOW: only LONG validated"
+      }
+    ],
+    "default": "BOTH",
+    "role": "veto-only condition-aware direction gate"
+  },
+  "per_symbol": {
+    "BTCUSDT": {
+      "base": {
+        "total_trades": 14,
+        "win_rate_str": "42.9%",
+        "profit_factor_str": "0.95",
+        "net_pnl": -50.096016,
+        "roi_pct": -0.5,
+        "max_drawdown_pct": 6.09,
+        "direction_stats": {
+          "LONG": {
+            "trades": 8,
+            "wins": 5,
+            "losses": 3,
+            "win_rate_pct": 62.5,
+            "profit_factor": 2.1454,
+            "profit_factor_str": "2.15",
+            "expectancy": 51.589232,
+            "avg_win": 154.607382,
+            "avg_loss": 120.107684,
+            "net_pnl": 412.713857,
+            "gross_profit": 773.036909,
+            "gross_loss": 360.323052,
+            "total_fees": 14.949253
+          },
+          "SHORT": {
+            "trades": 6,
+            "wins": 1,
+            "losses": 5,
+            "win_rate_pct": 16.67,
+            "profit_factor": 0.2279,
+            "profit_factor_str": "0.23",
+            "expectancy": -77.134979,
+            "avg_win": 136.622892,
+            "avg_loss": 119.886553,
+            "net_pnl": -462.809874,
+            "gross_profit": 136.622892,
+            "gross_loss": 599.432766,
+            "total_fees": 11.713763
+          },
+          "long_share_pct": 57.14,
+          "short_share_pct": 42.86
+        }
+      },
+      "gated": {
+        "total_trades": 8,
+        "win_rate_str": "62.5%",
+        "profit_factor_str": "2.12",
+        "net_pnl": 410.308653,
+        "roi_pct": 4.1,
+        "max_drawdown_pct": 2.11,
+        "direction_stats": {
+          "LONG": {
+            "trades": 8,
+            "wins": 5,
+            "losses": 3,
+            "win_rate_pct": 62.5,
+            "profit_factor": 2.1217,
+            "profit_factor_str": "2.12",
+            "expectancy": 51.288582,
+            "avg_win": 155.222436,
+            "avg_loss": 121.934508,
+            "net_pnl": 410.308653,
+            "gross_profit": 776.112178,
+            "gross_loss": 365.803525,
+            "total_fees": 15.092104
+          },
+          "SHORT": {
+            "trades": 0,
+            "wins": 0,
+            "losses": 0,
+            "win_rate_pct": 0.0,
+            "profit_factor": null,
+            "profit_factor_str": "0.00",
+            "expectancy": 0.0,
+            "avg_win": 0.0,
+            "avg_loss": 0.0,
+            "net_pnl": 0.0,
+            "gross_profit": 0.0,
+            "gross_loss": 0.0,
+            "total_fees": 0.0
+          },
+          "long_share_pct": 100.0,
+          "short_share_pct": 0.0
+        }
+      },
+      "gated_rejections": {
+        "LONG": {},
+        "SHORT": {
+          "DIRECTION_POLICY": 10
+        }
+      }
+    },
+    "ETHUSDT": {
+      "base": {
+        "total_trades": 14,
+        "win_rate_str": "57.1%",
+        "profit_factor_str": "2.12",
+        "net_pnl": 785.126193,
+        "roi_pct": 7.85,
+        "max_drawdown_pct": 3.12,
+        "direction_stats": {
+          "LONG": {
+            "trades": 7,
+            "wins": 5,
+            "losses": 2,
+            "win_rate_pct": 71.43,
+            "profit_factor": 3.5268,
+            "profit_factor_str": "3.53",
+            "expectancy": 115.309266,
+            "avg_win": 225.320642,
+            "avg_loss": 159.719173,
+            "net_pnl": 807.164862,
+            "gross_profit": 1126.603208,
+            "gross_loss": 319.438346,
+            "total_fees": 10.391291
+          },
+          "SHORT": {
+            "trades": 7,
+            "wins": 3,
+            "losses": 4,
+            "win_rate_pct": 42.86,
+            "profit_factor": 0.9427,
+            "profit_factor_str": "0.94",
+            "expectancy": -3.148381,
+            "avg_win": 120.866878,
+            "avg_loss": 96.159826,
+            "net_pnl": -22.038669,
+            "gross_profit": 362.600634,
+            "gross_loss": 384.639303,
+            "total_fees": 9.895709
+          },
+          "long_share_pct": 50.0,
+          "short_share_pct": 50.0
+        }
+      },
+      "gated": {
+        "total_trades": 7,
+        "win_rate_str": "71.4%",
+        "profit_factor_str": "3.54",
+        "net_pnl": 810.454645,
+        "roi_pct": 8.1,
+        "max_drawdown_pct": 1.6,
+        "direction_stats": {
+          "LONG": {
+            "trades": 7,
+            "wins": 5,
+            "losses": 2,
+            "win_rate_pct": 71.43,
+            "profit_factor": 3.5397,
+            "profit_factor_str": "3.54",
+            "expectancy": 115.779235,
+            "avg_win": 225.914349,
+            "avg_loss": 159.558551,
+            "net_pnl": 810.454645,
+            "gross_profit": 1129.571746,
+            "gross_loss": 319.117101,
+            "total_fees": 10.396813
+          },
+          "SHORT": {
+            "trades": 0,
+            "wins": 0,
+            "losses": 0,
+            "win_rate_pct": 0.0,
+            "profit_factor": null,
+            "profit_factor_str": "0.00",
+            "expectancy": 0.0,
+            "avg_win": 0.0,
+            "avg_loss": 0.0,
+            "net_pnl": 0.0,
+            "gross_profit": 0.0,
+            "gross_loss": 0.0,
+            "total_fees": 0.0
+          },
+          "long_share_pct": 100.0,
+          "short_share_pct": 0.0
+        }
+      },
+      "gated_rejections": {
+        "LONG": {},
+        "SHORT": {
+          "DIRECTION_POLICY": 9
+        }
+      }
+    },
+    "SOLUSDT": {
+      "base": {
+        "total_trades": 15,
+        "win_rate_str": "46.7%",
+        "profit_factor_str": "0.98",
+        "net_pnl": -26.059617,
+        "roi_pct": -0.26,
+        "max_drawdown_pct": 4.57,
+        "direction_stats": {
+          "LONG": {
+            "trades": 8,
+            "wins": 5,
+            "losses": 3,
+            "win_rate_pct": 62.5,
+            "profit_factor": 1.9503,
+            "profit_factor_str": "1.95",
+            "expectancy": 54.10758,
+            "avg_win": 177.674507,
+            "avg_loss": 151.837297,
+            "net_pnl": 432.860642,
+            "gross_profit": 888.372534,
+            "gross_loss": 455.511892,
+            "total_fees": 11.159341
+          },
+          "SHORT": {
+            "trades": 7,
+            "wins": 2,
+            "losses": 5,
+            "win_rate_pct": 28.57,
+            "profit_factor": 0.3611,
+            "profit_factor_str": "0.36",
+            "expectancy": -65.560037,
+            "avg_win": 129.667625,
+            "avg_loss": 143.651102,
+            "net_pnl": -458.920259,
+            "gross_profit": 259.33525,
+            "gross_loss": 718.255509,
+            "total_fees": 9.923192
+          },
+          "long_share_pct": 53.33,
+          "short_share_pct": 46.67
+        }
+      },
+      "gated": {
+        "total_trades": 8,
+        "win_rate_str": "62.5%",
+        "profit_factor_str": "1.95",
+        "net_pnl": 440.3965,
+        "roi_pct": 4.4,
+        "max_drawdown_pct": 1.62,
+        "direction_stats": {
+          "LONG": {
+            "trades": 8,
+            "wins": 5,
+            "losses": 3,
+            "win_rate_pct": 62.5,
+            "profit_factor": 1.9495,
+            "profit_factor_str": "1.95",
+            "expectancy": 55.049562,
+            "avg_win": 180.843588,
+            "avg_loss": 154.607146,
+            "net_pnl": 440.3965,
+            "gross_profit": 904.217938,
+            "gross_loss": 463.821438,
+            "total_fees": 11.429115
+          },
+          "SHORT": {
+            "trades": 0,
+            "wins": 0,
+            "losses": 0,
+            "win_rate_pct": 0.0,
+            "profit_factor": null,
+            "profit_factor_str": "0.00",
+            "expectancy": 0.0,
+            "avg_win": 0.0,
+            "avg_loss": 0.0,
+            "net_pnl": 0.0,
+            "gross_profit": 0.0,
+            "gross_loss": 0.0,
+            "total_fees": 0.0
+          },
+          "long_share_pct": 100.0,
+          "short_share_pct": 0.0
+        }
+      },
+      "gated_rejections": {
+        "LONG": {
+          "REENTRY_COOLDOWN": 2
+        },
+        "SHORT": {
+          "DIRECTION_POLICY": 11
+        }
+      }
+    },
+    "XRPUSDT": {
+      "base": {
+        "total_trades": 10,
+        "win_rate_str": "40.0%",
+        "profit_factor_str": "4.53",
+        "net_pnl": 2272.80237,
+        "roi_pct": 22.73,
+        "max_drawdown_pct": 2.72,
+        "direction_stats": {
+          "LONG": {
+            "trades": 6,
+            "wins": 4,
+            "losses": 2,
+            "win_rate_pct": 66.67,
+            "profit_factor": 10.9326,
+            "profit_factor_str": "10.93",
+            "expectancy": 441.520402,
+            "avg_win": 728.958316,
+            "avg_loss": 133.355426,
+            "net_pnl": 2649.122412,
+            "gross_profit": 2915.833263,
+            "gross_loss": 266.710851,
+            "total_fees": 11.046764
+          },
+          "SHORT": {
+            "trades": 4,
+            "wins": 0,
+            "losses": 4,
+            "win_rate_pct": 0.0,
+            "profit_factor": 0.0,
+            "profit_factor_str": "0.00",
+            "expectancy": -94.08001,
+            "avg_win": 0.0,
+            "avg_loss": 94.08001,
+            "net_pnl": -376.320042,
+            "gross_profit": 0,
+            "gross_loss": 376.320042,
+            "total_fees": 6.592918
+          },
+          "long_share_pct": 60.0,
+          "short_share_pct": 40.0
+        }
+      },
+      "gated": {
+        "total_trades": 6,
+        "win_rate_str": "66.7%",
+        "profit_factor_str": "10.93",
+        "net_pnl": 2692.951643,
+        "roi_pct": 26.93,
+        "max_drawdown_pct": 2.3,
+        "direction_stats": {
+          "LONG": {
+            "trades": 6,
+            "wins": 4,
+            "losses": 2,
+            "win_rate_pct": 66.67,
+            "profit_factor": 10.9281,
+            "profit_factor_str": "10.93",
+            "expectancy": 448.825274,
+            "avg_win": 741.049191,
+            "avg_loss": 135.622561,
+            "net_pnl": 2692.951643,
+            "gross_profit": 2964.196764,
+            "gross_loss": 271.245122,
+            "total_fees": 11.236575
+          },
+          "SHORT": {
+            "trades": 0,
+            "wins": 0,
+            "losses": 0,
+            "win_rate_pct": 0.0,
+            "profit_factor": null,
+            "profit_factor_str": "0.00",
+            "expectancy": 0.0,
+            "avg_win": 0.0,
+            "avg_loss": 0.0,
+            "net_pnl": 0.0,
+            "gross_profit": 0.0,
+            "gross_loss": 0.0,
+            "total_fees": 0.0
+          },
+          "long_share_pct": 100.0,
+          "short_share_pct": 0.0
+        }
+      },
+      "gated_rejections": {
+        "LONG": {},
+        "SHORT": {
+          "DIRECTION_POLICY": 5
+        }
+      }
+    }
+  }
+}

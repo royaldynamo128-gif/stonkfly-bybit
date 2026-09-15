@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from .metrics import compute_metrics, format_metrics
+from .metrics import compute_metrics, direction_stats, format_metrics
 from .trend import (
     DONCHIAN_LEN, MAX_HOLD_DAYS, RISK_PER_TRADE, MAX_LEVERAGE,
     daily_ohlc_from_1m, trend_features_frame,
@@ -48,6 +48,21 @@ class TrendBacktestConfig:
     max_stop_frac: float = 0.12
     flip_exit: bool = True             # exit when the opposite 20d breakout fires
     reentry_cooldown_days: int = 0     # days to wait after an exit before re-entering
+                                        # NOTE exact semantics: an entry DECIDED on day d
+                                        # executes at day d+1's open; it is blocked while
+                                        # (d - exit_day) <= cooldown. So cooldown=0 still
+                                        # blocks the same-day decision (re-entry at
+                                        # earliest at exit_day+2's open), and cooldown=3
+                                        # blocks entry decisions on exit_day..exit_day+3
+                                        # (re-entry at earliest exit_day+4's open). This
+                                        # includes the SIGNAL_FLIP reversal: the opposite
+                                        # entry decided on the flip day itself is
+                                        # cooldown-blocked. Behaviour is identical for
+                                        # LONG and SHORT and matches the phase-1 locked
+                                        # configuration under which all reported results
+                                        # were measured.
+    allowed_directions: str = "both"   # "both" | "long_only" | "short_only"
+    direction_policy: Optional[Any] = None  # callable(sig, frame, day) -> bool (extra gate)
 
 
 class TrendBacktester:
@@ -84,6 +99,9 @@ class TrendBacktester:
 
     # ------------------------------------------------------------------ run
     def run(self) -> Dict[str, Any]:
+        """Runs the backtest. After returning, `self.trades` holds the trade
+        list and `self.rejections` holds per-direction rejection counters
+        (why signals did NOT become trades)."""
         cfg = self.cfg
         f = self.frame
         nd = len(f["close"])
@@ -94,6 +112,16 @@ class TrendBacktester:
         max_dd = 0.0
         equity_curve = [equity]
         trades: List[Dict[str, Any]] = []
+        self.rejections = {
+            "LONG": {}, "SHORT": {},
+            "signals": {"LONG": 0, "SHORT": 0},
+            "executed": {"LONG": 0, "SHORT": 0},
+        }
+
+        def reject(side: str, reason: str) -> None:
+            self.rejections[side][reason] = self.rejections[side].get(reason, 0) + 1
+
+        allowed = cfg.allowed_directions  # "both" | "long_only" | "short_only"
 
         pos_side = 0            # 1 long, -1 short, 0 flat
         entry_price = 0.0
@@ -105,6 +133,7 @@ class TrendBacktester:
         last_funding_bar = 0
         funding_paid = 0.0
         last_exit_day = -10**9
+        open_trade_idx = -1      # index into trades for the currently open position
 
         for d in range(cfg.donchian_len + 2, nd - 1):
             # ---------------- manage open position on day d's 1m bars ------
@@ -122,9 +151,10 @@ class TrendBacktester:
                     equity, funding_paid = self._settle(
                         equity, pos_side, entry_price, entry_qty, exit_price,
                         entry_fees, j, entry_bar, last_funding_bar, funding_paid,
-                        "STOP_LOSS", trades, entry_equity,
+                        "STOP_LOSS", trades, entry_equity, open_trade_idx,
                     )
                     pos_side = 0
+                    open_trade_idx = -1
                     last_exit_day = d
                 else:
                     # 2. funding accrual for the day
@@ -147,9 +177,10 @@ class TrendBacktester:
                         equity, funding_paid = self._settle(
                             equity, pos_side, entry_price, entry_qty, exit_price,
                             entry_fees, b1 - 1, entry_bar, last_funding_bar, funding_paid,
-                            reason, trades, entry_equity,
+                            reason, trades, entry_equity, open_trade_idx,
                         )
                         pos_side = 0
+                        open_trade_idx = -1
                         last_exit_day = d
 
                 peak = max(peak, equity)
@@ -164,25 +195,56 @@ class TrendBacktester:
                     sig = 1
                 elif bool(f["short_signal"][d]):
                     sig = -1
-                if sig != 0 and (d - last_exit_day) > cfg.reentry_cooldown_days:
+                if sig == 0:
+                    pass
+                elif (d - last_exit_day) <= cfg.reentry_cooldown_days:
+                    reject("LONG" if sig == 1 else "SHORT", "REENTRY_COOLDOWN")
+                elif allowed == "long_only" and sig == -1:
+                    reject("SHORT", "DIRECTION_DISABLED")
+                elif allowed == "short_only" and sig == 1:
+                    reject("LONG", "DIRECTION_DISABLED")
+                elif cfg.direction_policy is not None and not cfg.direction_policy(
+                    sig, self.frame, d,
+                ):
+                    reject("LONG" if sig == 1 else "SHORT", "DIRECTION_POLICY")
+                else:
+                    self.rejections["signals"]["LONG" if sig == 1 else "SHORT"] += 1
                     b = day_start_bar[d + 1]
-                    if b < self.n - 5:
+                    if b >= self.n - 5:
+                        reject("LONG" if sig == 1 else "SHORT", "END_OF_DATA")
+                    else:
                         stop_frac = float(f["stop_frac"][d])
                         if not np.isfinite(stop_frac) or stop_frac <= 0:
-                            continue
-                        notional = equity * cfg.risk_per_trade / stop_frac
-                        notional = min(notional, equity * cfg.max_leverage)
-                        entry_price = self.opens[b] * (1 + cfg.slippage_frac if sig == 1 else 1 - cfg.slippage_frac)
-                        if entry_price <= 0:
-                            continue
-                        entry_qty = notional / entry_price
-                        entry_fees = notional * cfg.taker_fee
-                        equity -= entry_fees
-                        sl_price = entry_price * (1 - stop_frac) if sig == 1 else entry_price * (1 + stop_frac)
-                        pos_side = sig
-                        entry_bar = b
-                        entry_equity = equity
-                        last_funding_bar = b
+                            reject("LONG" if sig == 1 else "SHORT", "INVALID_STOP_FRAC")
+                        else:
+                            notional = equity * cfg.risk_per_trade / stop_frac
+                            notional = min(notional, equity * cfg.max_leverage)
+                            entry_price = self.opens[b] * (1 + cfg.slippage_frac if sig == 1 else 1 - cfg.slippage_frac)
+                            if entry_price <= 0:
+                                reject("LONG" if sig == 1 else "SHORT", "INVALID_PRICE")
+                            else:
+                                entry_qty = notional / entry_price
+                                entry_fees = notional * cfg.taker_fee
+                                equity -= entry_fees
+                                sl_price = entry_price * (1 - stop_frac) if sig == 1 else entry_price * (1 + stop_frac)
+                                pos_side = sig
+                                entry_bar = b
+                                entry_equity = equity
+                                last_funding_bar = b
+                                self.rejections["executed"]["LONG" if sig == 1 else "SHORT"] += 1
+                                trades.append({
+                                    "side": "LONG" if sig == 1 else "SHORT",
+                                    "entry_index": b,
+                                    "entry_day": d,
+                                    "entry_time": int(self.times[b]),
+                                    "entry_price": entry_price,
+                                    "qty": entry_qty,
+                                    "notional": notional,
+                                    "sl_price": sl_price,
+                                    "stop_frac": stop_frac,
+                                    "entry_equity": entry_equity,
+                                })
+                                open_trade_idx = len(trades) - 1
 
         # force-close at the end
         if pos_side != 0:
@@ -190,13 +252,16 @@ class TrendBacktester:
             equity, funding_paid = self._settle(
                 equity, pos_side, entry_price, entry_qty, exit_price,
                 entry_fees, self.n - 1, entry_bar, last_funding_bar, funding_paid,
-                "END_OF_DATA", trades, entry_equity,
+                "END_OF_DATA", trades, entry_equity, open_trade_idx,
             )
             equity_curve.append(equity)
 
         metrics = compute_metrics(trades, equity_curve, cfg.initial_equity)
         metrics["funding_paid"] = round(funding_paid, 4)
         metrics["final_equity"] = round(equity, 4)
+        metrics["direction_stats"] = direction_stats(trades)
+        metrics["rejections"] = self.rejections
+        self.trades = trades
         return metrics
 
     # ------------------------------------------------------------- helpers
@@ -215,7 +280,10 @@ class TrendBacktester:
     def _settle(
         self, equity, side, entry_price, qty, exit_price, entry_fees,
         exit_bar, entry_bar, last_funding_bar, funding_paid, reason, trades, entry_equity,
+        open_trade_idx: int = -1,
     ):
+        """Closes the open trade: computes net P&L and FINALIZES the trade
+        record created at entry (no duplicate appends)."""
         cfg = self.cfg
         direction = float(side)
         gross = (exit_price - entry_price) * qty * direction
@@ -228,20 +296,26 @@ class TrendBacktester:
         funding_paid += funding
         held_days = (self.times[exit_bar] - self.times[entry_bar]) / DAY_MS
         risk_amount = entry_equity * cfg.risk_per_trade
-        trades.append({
+        record = {
             "net_pnl": net,
             "gross_pnl": gross,
             "fee": entry_fees + exit_fee,
             "duration_seconds": held_days * 86400.0,
-            "roe_pct": (net / max(1e-9, risk_amount)) * 100.0 * cfg.risk_per_trade,  # net as % of entry equity
+            "roe_pct": (net / max(1e-9, entry_equity)) * 100.0,  # net as % of entry equity
             "reason": reason,
             "side": "LONG" if side == 1 else "SHORT",
             "entry_index": entry_bar,
             "exit_index": exit_bar,
+            "entry_time": int(self.times[entry_bar]),
+            "exit_time": int(self.times[exit_bar]),
             "entry_price": entry_price,
             "exit_price": exit_price,
             "qty": qty,
-        })
+        }
+        if 0 <= open_trade_idx < len(trades):
+            trades[open_trade_idx].update(record)  # finalize in place
+        else:
+            trades.append(record)  # legacy fallback (should not happen)
         return equity, funding_paid
 
 

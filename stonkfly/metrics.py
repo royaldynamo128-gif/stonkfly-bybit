@@ -57,6 +57,70 @@ def _clean_trades(trades: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def direction_stats(trades: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+    """Per-direction performance breakdown (LONG vs SHORT).
+
+    The single authoritative computation used by backtests, the live engine
+    and the dashboard. Returns for each side: trade count, win rate, profit
+    factor, expectancy, avg win/loss, net/gross P&L and win/loss counts.
+    Sides other than LONG/SHORT (e.g. empty) are ignored.
+    """
+    out: Dict[str, Any] = {"LONG": _side_metrics([]), "SHORT": _side_metrics([])}
+    by_side: Dict[str, List[Dict[str, Any]]] = {"LONG": [], "SHORT": []}
+    for t in trades:
+        if t is None:
+            continue
+        side = str(t.get("side", "")).upper()
+        if side not in by_side:
+            continue
+        net = t["net_pnl"] if t.get("net_pnl") is not None else (
+            float(t.get("realized_pnl", 0.0) or 0.0) - float(t.get("fee", 0.0) or 0.0)
+        )
+        by_side[side].append({
+            "net_pnl": float(net),
+            "fee": float(t.get("fee", 0.0) or 0.0),
+        })
+    for side, rows in by_side.items():
+        out[side] = _side_metrics(rows)
+    longs, shorts = out["LONG"], out["SHORT"]
+    total = longs["trades"] + shorts["trades"]
+    out["long_share_pct"] = round(longs["trades"] / total * 100.0, 2) if total else 0.0
+    out["short_share_pct"] = round(shorts["trades"] / total * 100.0, 2) if total else 0.0
+    return out
+
+
+def _side_metrics(rows: List[Dict[str, float]]) -> Dict[str, Any]:
+    n = len(rows)
+    if n == 0:
+        return {
+            "trades": 0, "wins": 0, "losses": 0, "win_rate_pct": 0.0,
+            "profit_factor": None, "profit_factor_str": "0.00",
+            "expectancy": 0.0, "avg_win": 0.0,
+            "avg_loss": 0.0, "net_pnl": 0.0, "gross_profit": 0.0,
+            "gross_loss": 0.0, "total_fees": 0.0,
+        }
+    wins = [r["net_pnl"] for r in rows if r["net_pnl"] > 0]
+    losses = [r["net_pnl"] for r in rows if r["net_pnl"] <= 0]
+    gp = sum(wins)
+    gl = abs(sum(losses))
+    pf = (gp / gl) if gl > 0 else (None if gp > 0 else 0.0)
+    return {
+        "trades": n,
+        "wins": len(wins),
+        "losses": len(losses),
+        "win_rate_pct": round(len(wins) / n * 100.0, 2),
+        "profit_factor": round(pf, 4) if pf is not None else None,
+        "profit_factor_str": "inf" if pf is None else f"{pf:.2f}",
+        "expectancy": round((gp - gl) / n, 6),
+        "avg_win": round(gp / len(wins), 6) if wins else 0.0,
+        "avg_loss": round(gl / len(losses), 6) if losses else 0.0,
+        "net_pnl": round(gp - gl, 6),
+        "gross_profit": round(gp, 6),
+        "gross_loss": round(gl, 6),
+        "total_fees": round(sum(r["fee"] for r in rows), 6),
+    }
+
+
 def max_drawdown(equity_curve: Sequence[float]) -> float:
     """Peak-to-trough max drawdown as a percentage (0..100)."""
     peak = -math.inf
@@ -164,6 +228,7 @@ class PerformanceCalculator:
             "total_trades": n,
             "winning_trades": len(wins),
             "losing_trades": len(losses),
+            "direction_stats": direction_stats(trades),
             "win_rate": win_rate,
             "win_rate_str": f"{win_rate:.1f}%",
             "gross_profit": round(gross_profit, 6),

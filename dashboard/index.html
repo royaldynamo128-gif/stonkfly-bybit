@@ -404,6 +404,14 @@ body.staged #flyCard .flyframe{width:100%;height:100%}
   </div>
 </div>
 
+<div class="card" id="directionCard" style="margin-top: 16px;">
+  <h2><span aria-hidden="true">🧭</span> Direction Intelligence — LONG vs SHORT</h2>
+  <p class="sub">Per-side performance and signal routing from the single authoritative metric layer (stonkfly.metrics.direction_stats). No numbers are computed in the browser.</p>
+  <div id="directionPanel" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px;">
+    <div style="color: var(--mute); font-size: 12px; font-family: monospace;">Loading direction intelligence…</div>
+  </div>
+</div>
+
 <p class="foot">
 Data Source: <span id="runpath"></span> (Bybit Demo Trading, live session). Polls every 4s; updates and animates on each new tick.<br>
 Animation Note: Connectome records spike counts per neuron over 0.5s. Propagation wave sequence follows synaptic hops from photoreceptors; flashing frequency reflects actual tick firing rate (8× slow motion).<br>
@@ -1077,6 +1085,54 @@ function drawPanels(){
           </div>
         `).join('');
       }
+    }
+
+    // ---- Direction Intelligence panel (LONG vs SHORT) ----
+    if ($('#directionPanel')) {
+      const ds = s.direction_stats || {};
+      const dd = s.direction_diagnostics || {};
+      const pol = s.direction_policy || {};
+      const L = ds.LONG || {}, S = ds.SHORT || {};
+      const box = 'background: rgba(0,0,0,0.25); border: 1px solid var(--line); border-radius: 6px; padding: 10px; font-size: 12px; font-family: monospace; line-height: 1.7;';
+      const cSS = v => v >= 0 ? 'var(--buy)' : 'var(--sell)';
+      const sideRow = (name, d, color) => `
+        <div style="display:flex; justify-content:space-between; gap:8px;">
+          <span style="color:${color}; font-weight:800;">${name}</span>
+          <span>${d.trades ?? 0} trades · WR ${d.win_rate_pct ?? '0.0'}% · PF ${d.profit_factor_str ?? '0.00'}</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; gap:8px; color: var(--mute);">
+          <span>net $${(+d.net_pnl || 0).toFixed(4)} · avg ${d.expectancy !== undefined ? '$' + (+d.expectancy).toFixed(4) : '–'}</span>
+          <span>${d.wins ?? 0}W / ${d.losses ?? 0}L</span>
+        </div>`;
+      let html = '';
+      html += `<div style="${box}">
+        <div style="color: var(--cyan); font-weight: 800; margin-bottom: 6px;">PERFORMANCE BY SIDE</div>
+        ${sideRow('LONG', L, 'var(--buy)')}
+        ${sideRow('SHORT', S, 'var(--sell)')}
+        <div style="margin-top:6px; color: var(--mute);">Share: ${+(ds.long_share_pct ?? 0)}% LONG / ${+(ds.short_share_pct ?? 0)}% SHORT</div>
+      </div>`;
+      const prefColor = pol.preferred === 'LONG' ? 'var(--buy)' : pol.preferred === 'SHORT' ? 'var(--sell)' : pol.preferred === 'FLAT' ? 'var(--hot)' : 'var(--mute)';
+      html += `<div style="${box}">
+        <div style="color: var(--cyan); font-weight: 800; margin-bottom: 6px;">DIRECTION POLICY</div>
+        <div>Applied: <strong style="color:${pol.applied ? 'var(--buy)' : 'var(--mute)'}">${pol.applied ? 'YES (veto gate active)' : 'NO (both sides allowed)'}</strong></div>
+        <div>Current bias: <strong style="color:${prefColor}">${pol.preferred || 'BOTH'}</strong></div>
+        <div style="color: var(--mute); font-size: 11px; margin-top: 4px; word-break: break-word;">${pol.reason || 'no matching rule; default applies'}</div>
+      </div>`;
+      const rejList = side => Object.entries(dd.rejected?.[side] || {})
+        .sort((a, b) => b[1] - a[1]).slice(0, 5)
+        .map(([k, v]) => `<div style="display:flex; justify-content:space-between;"><span>${k}</span><span>${v}</span></div>`).join('') ||
+        '<div style="color: var(--mute);">none</div>';
+      const hasDiag = dd && dd.proposals && (dd.proposals.LONG !== undefined || dd.rejected);
+      html += `<div style="${box}">
+        <div style="color: var(--cyan); font-weight: 800; margin-bottom: 6px;">SIGNAL ROUTING (why a side is missing)</div>
+        ${hasDiag ? `
+        <div style="color:var(--buy);">LONG: ${dd.proposals?.LONG ?? 0} proposed → ${dd.executed?.LONG ?? 0} executed</div>
+        <div style="margin-bottom:4px;">${rejList('LONG')}</div>
+        <div style="color:var(--sell);">SHORT: ${dd.proposals?.SHORT ?? 0} proposed → ${dd.executed?.SHORT ?? 0} executed</div>
+        <div>${rejList('SHORT')}</div>` :
+        '<div style="color: var(--mute);">engine-layer diagnostics appear once the risk engine has processed proposals</div>'}
+      </div>`;
+      $('#directionPanel').innerHTML = html;
     }
   }
 

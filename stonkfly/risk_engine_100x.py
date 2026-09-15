@@ -175,6 +175,15 @@ class RiskEngine100x:
         self.cooldown_until: float = 0.0
         self.consecutive_losses: int = 0
 
+        # Per-direction entry diagnostics (why is a side not trading?):
+        # proposals, rejections by reason, executed entries. A side that
+        # never trades MUST be explainable from these counters.
+        self.direction_diagnostics: Dict[str, Any] = {
+            "proposals": {"LONG": 0, "SHORT": 0},
+            "executed": {"LONG": 0, "SHORT": 0},
+            "rejected": {"LONG": {}, "SHORT": {}},
+        }
+
         # Authoritative metrics (single source of truth: stonkfly.metrics)
         self._calc = PerformanceCalculator()
         self._calc.initial_equity = None
@@ -445,6 +454,7 @@ class RiskEngine100x:
         # 3. ENTRY GATES
         gate = self._entry_gate(now, features, brain_decision)
         if gate is not None:
+            self._record_rejection(brain_decision, gate.get("reason", "entry_gate"))
             return gate
 
         # 4. NEURAL DECISION TRANSLATION
@@ -452,6 +462,7 @@ class RiskEngine100x:
             if self.side == "FLAT":
                 quality = self._entry_quality_check(features, "BUY")
                 if quality:
+                    self._record_rejection("BUY", quality)
                     return {"action": "HOLD", "reason": quality}
                 sl = price * (1.0 - sl_pct)
                 tp = None if self.profile == "trend" else price * (1.0 + tp_pct)
@@ -486,6 +497,7 @@ class RiskEngine100x:
             if self.side == "FLAT":
                 quality = self._entry_quality_check(features, "SELL")
                 if quality:
+                    self._record_rejection("SELL", quality)
                     return {"action": "HOLD", "reason": quality}
                 sl = price * (1.0 + sl_pct)
                 tp = None if self.profile == "trend" else price * (1.0 - tp_pct)
@@ -536,6 +548,27 @@ class RiskEngine100x:
             "reduce_only": True,
             "reason": reason,
         }
+
+    def _record_rejection(self, brain_decision: str, reason: str) -> None:
+        """Counts one rejected entry proposal by direction + reason.
+        (Proposal counting itself happens in record_direction_proposal /
+        record_trade_placement so accepted entries are not double-counted.)"""
+        side = "LONG" if str(brain_decision).upper() == "BUY" else (
+            "SHORT" if str(brain_decision).upper() == "SELL" else ""
+        )
+        if not side:
+            return
+        bucket = self.direction_diagnostics["rejected"][side]
+        bucket[reason] = bucket.get(reason, 0) + 1
+
+    def record_direction_proposal(self, brain_decision: str) -> None:
+        """Counts a directional proposal BEFORE gates run (so proposals that
+        pass can also be accounted for)."""
+        side = "LONG" if str(brain_decision).upper() == "BUY" else (
+            "SHORT" if str(brain_decision).upper() == "SELL" else ""
+        )
+        if side:
+            self.direction_diagnostics["proposals"][side] += 1
 
     # ------------------------------------------------------------- gates
     def _entry_gate(
@@ -633,9 +666,11 @@ class RiskEngine100x:
         return None
 
     # ------------------------------------------------------------------ book
-    def record_trade_placement(self, now: float) -> None:
+    def record_trade_placement(self, now: float, side: Optional[str] = None) -> None:
         """Records an order placement timestamp to enforce entry cooldown."""
         self.last_trade_time = now
+        if side in ("LONG", "SHORT"):
+            self.direction_diagnostics["executed"][side] += 1
 
     def record_trade_completion(
         self,
@@ -733,6 +768,8 @@ class RiskEngine100x:
             "total_trades": m["total_trades"],
             "winning_trades": m["winning_trades"],
             "losing_trades": m["losing_trades"],
+            "direction_stats": m["direction_stats"],
+            "direction_diagnostics": self.direction_diagnostics,
             "win_rate": m["win_rate_str"],
             "win_rate_pct": m["win_rate"],
             "net_realized_pnl": f"{m['net_pnl']:+.4f}",

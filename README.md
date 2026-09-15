@@ -1,4 +1,4 @@
-# Stonkfly Fly Brain Trading — Upgraded (v2)
+# Stonkfly Fly Brain Trading — Upgraded (v2.2, LONG/SHORT direction intelligence)
 
 A fruit-fly-brain crypto trading system: the complete **MaleCNS v1.0 connectome
 (166,700 neurons, 25.6M synapses)** watches a live market chart and proposes
@@ -16,6 +16,33 @@ buy/sell/hold, wrapped in a professionally risk-managed execution engine for
 > proposal source (now trend-gated), gained a historical replay-training path, and
 > every metric now comes from one authoritative layer. Paper trading by default.
 > Not financial advice.
+
+> **v2.2 — user fork merged + re-validated** (details:
+> [docs/phase2-revalidation.md](docs/phase2-revalidation.md)):
+> The complete v2.1 direction-intelligence change-set is integrated with the
+> user's dynamic capital sizing controls (`--profile`, `--sizing-mode`,
+> `--allocation-pct`, `--risk-pct` / `STONKFLY_*` env equivalents) — both
+> feature sets fully preserved (144 tests pass). The dashboard no longer
+> crashes on a fresh unpack without the connectome dataset (brain view
+> degrades gracefully, trading panels unaffected). The recorded phase-2
+> holdout was **reproduced exactly** on the merged tree (all four
+> configurations, all symbols, pooled), the stress suite passes 70/70, and
+> the dashboard direction panels verify end-to-end.
+
+> **v2.1 — LONG/SHORT direction intelligence** (details:
+> [docs/direction-intelligence.md](docs/direction-intelligence.md)):
+> The reported "almost exclusively SHORT trades" behaviour was diagnosed as the
+> bear-market signal distribution of 2025-10..2026-08, not a code bug — the LONG
+> pipeline is verified end-to-end by reflection-symmetry tests on both engines.
+> LONG and SHORT are now measured independently per market condition
+> (trend/BTC regime, momentum, funding, volatility/volume terciles, cascade
+> proxy, range position), with per-side signal-routing and rejection counters
+> on the engine and the dashboard. A statistically-guard-railed direction
+> policy (train discovery → validation confirmation) improved the validation
+> window +46% but failed the untouched holdout under regime shift (PF 1.28 →
+> 0.80), so the live gate ships **off by default**
+> (`STONKFLY_DIRECTION_POLICY=on` to enable) — the honest reading of the
+> evidence. Holdout, base engine: **PF 1.28, WR 47.5%, +1.6% ROI, max DD 6.2%**.
 
 ---
 
@@ -35,7 +62,8 @@ python -m stonkfly run --fixture --fast --steps 10 --out runs/fixture
 #     (BYBIT_DEMO_API_KEY / BYBIT_DEMO_API_SECRET, see .env.example)
 python -m stonkfly run                  # writes runs/bybit_demo/, Ctrl-C to stop
 
-# 3. Tests (111)
+# 3. Tests (149 passed from a fresh unpack, 8 guarded skips;
+#    153 passed once history data/ is downloaded)
 python -m pytest tests/ -q
 ```
 

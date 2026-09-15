@@ -1,0 +1,205 @@
+{
+  "proxy_definition": "EXTREME cascade = |1d return| >= 7% AND volume z >= 2 (documented proxy; Binance liquidationSnapshot archives discontinued)",
+  "train": {
+    "events": 140,
+    "trade_segments": {
+      "all": {
+        "LONG": {
+          "n": 140,
+          "wr": 0.4143,
+          "pf": 1.8564,
+          "expectancy": 5.260693,
+          "net": 736.497089
+        },
+        "SHORT": {
+          "n": 140,
+          "wr": 0.3429,
+          "pf": 0.612,
+          "expectancy": -2.903115,
+          "net": -406.436047
+        }
+      },
+      "liq_side=LONG_FLUSH": {
+        "LONG": {
+          "n": 77,
+          "wr": 0.3247,
+          "pf": 0.7468,
+          "expectancy": -1.728667,
+          "net": -133.10733
+        },
+        "SHORT": {
+          "n": 77,
+          "wr": 0.4286,
+          "pf": 0.7792,
+          "expectancy": -1.449325,
+          "net": -111.598022
+        }
+      },
+      "liq_side=SHORT_FLUSH": {
+        "LONG": {
+          "n": 63,
+          "wr": 0.5238,
+          "pf": 3.6016,
+          "expectancy": 13.803245,
+          "net": 869.604419
+        },
+        "SHORT": {
+          "n": 63,
+          "wr": 0.2381,
+          "pf": 0.456,
+          "expectancy": -4.679969,
+          "net": -294.838025
+        }
+      },
+      "liq=LONG_FLUSH,trend=UP": {
+        "LONG": {
+          "n": 5,
+          "wr": 0.4,
+          "pf": 4.3555,
+          "expectancy": 10.292979,
+          "net": 51.464895
+        },
+        "SHORT": {
+          "n": 5,
+          "wr": 0.0,
+          "pf": 0.0,
+          "expectancy": -12.310651,
+          "net": -61.553255
+        }
+      },
+      "liq=SHORT_FLUSH,trend=UP": {
+        "LONG": {
+          "n": 40,
+          "wr": 0.55,
+          "pf": 4.9366,
+          "expectancy": 19.01563,
+          "net": 760.625192
+        },
+        "SHORT": {
+          "n": 40,
+          "wr": 0.175,
+          "pf": 0.1543,
+          "expectancy": -7.825386,
+          "net": -313.015434
+        }
+      },
+      "liq=LONG_FLUSH,trend=DOWN": {
+        "LONG": {
+          "n": 46,
+          "wr": 0.2826,
+          "pf": 0.4781,
+          "expectancy": -3.679208,
+          "net": -169.243569
+        },
+        "SHORT": {
+          "n": 46,
+          "wr": 0.4783,
+          "pf": 0.9812,
+          "expectancy": -0.112055,
+          "net": -5.154543
+        }
+      },
+      "liq=LONG_FLUSH,trend=FLAT": {
+        "LONG": {
+          "n": 26,
+          "wr": 0.3846,
+          "pf": 0.9176,
+          "expectancy": -0.589564,
+          "net": -15.328657
+        },
+        "SHORT": {
+          "n": 26,
+          "wr": 0.4231,
+          "pf": 0.7353,
+          "expectancy": -1.726547,
+          "net": -44.890224
+        }
+      },
+      "liq=SHORT_FLUSH,trend=FLAT": {
+        "LONG": {
+          "n": 19,
+          "wr": 0.4737,
+          "pf": 1.6351,
+          "expectancy": 3.903118,
+          "net": 74.159234
+        },
+        "SHORT": {
+          "n": 19,
+          "wr": 0.3158,
+          "pf": 1.0083,
+          "expectancy": 0.064327,
+          "net": 1.222204
+        }
+      }
+    }
+  },
+  "validation": {
+    "events": 19,
+    "trade_segments": {
+      "all": {
+        "LONG": {
+          "n": 19,
+          "wr": 0.2632,
+          "pf": 0.4034,
+          "expectancy": -5.317738,
+          "net": -101.03703
+        },
+        "SHORT": {
+          "n": 19,
+          "wr": 0.4737,
+          "pf": 1.2129,
+          "expectancy": 1.203123,
+          "net": 22.859335
+        }
+      },
+      "liq_side=LONG_FLUSH": {
+        "LONG": {
+          "n": 5,
+          "wr": 0.2,
+          "pf": 0.2864,
+          "expectancy": -7.012468,
+          "net": -35.062339
+        },
+        "SHORT": {
+          "n": 5,
+          "wr": 0.2,
+          "pf": 0.6644,
+          "expectancy": -2.55005,
+          "net": -12.750252
+        }
+      },
+      "liq_side=SHORT_FLUSH": {
+        "LONG": {
+          "n": 14,
+          "wr": 0.2857,
+          "pf": 0.4512,
+          "expectancy": -4.712478,
+          "net": -65.97469
+        },
+        "SHORT": {
+          "n": 14,
+          "wr": 0.5714,
+          "pf": 1.5133,
+          "expectancy": 2.543542,
+          "net": 35.609587
+        }
+      },
+      "liq=SHORT_FLUSH,trend=UP": {
+        "LONG": {
+          "n": 8,
+          "wr": 0.125,
+          "pf": 0.1715,
+          "expectancy": -8.657082,
+          "net": -69.256654
+        },
+        "SHORT": {
+          "n": 8,
+          "wr": 0.75,
+          "pf": 2.2377,
+          "expectancy": 3.778683,
+          "net": 30.229465
+        }
+      }
+    }
+  }
+}

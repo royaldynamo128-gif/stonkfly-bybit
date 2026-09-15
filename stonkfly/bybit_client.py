@@ -262,6 +262,15 @@ class BybitDemoClient:
                 return items[0]
         return {}
 
+    def fetch_funding_rate(self, symbol: str = "BTCUSDT", category: str = "linear") -> Dict[str, Any]:
+        """Latest funding rate (public). Used by the direction intelligence."""
+        return self._request(
+            "GET",
+            "/v5/market/funding",
+            params={"category": category, "symbol": symbol},
+            auth=False,
+        )
+
     # Authenticated Demo Trading Endpoints
     def fetch_wallet_balance(self, account_type: str = "UNIFIED") -> Dict[str, Any]:
         res = self._request("GET", "/v5/account/wallet-balance", params={"accountType": account_type}, auth=True)

@@ -1,0 +1,357 @@
+{
+  "generated": "2026-09-15T06:40:06.406925+00:00",
+  "passed": 70,
+  "failed": 0,
+  "checks": [
+    {
+      "check": "both: LONG and SHORT both execute on the dual-breakout fixture",
+      "status": "PASS",
+      "detail": "L=3 S=5"
+    },
+    {
+      "check": "long_only: SHORT trades == 0",
+      "status": "PASS",
+      "detail": "got 0"
+    },
+    {
+      "check": "long_only: SHORT DIRECTION_DISABLED rejections recorded",
+      "status": "PASS",
+      "detail": "{\"REENTRY_COOLDOWN\": 1, \"DIRECTION_DISABLED\": 42}"
+    },
+    {
+      "check": "long_only: LONG count unchanged vs both-mode",
+      "status": "PASS",
+      "detail": "3 vs 3"
+    },
+    {
+      "check": "short_only: LONG trades == 0",
+      "status": "PASS",
+      "detail": "got 0"
+    },
+    {
+      "check": "short_only: LONG DIRECTION_DISABLED rejections recorded",
+      "status": "PASS",
+      "detail": "{\"DIRECTION_DISABLED\": 33}"
+    },
+    {
+      "check": "short_only: SHORT count unchanged vs both-mode",
+      "status": "PASS",
+      "detail": "5 vs 5"
+    },
+    {
+      "check": "1m both: LONG proposal conservation",
+      "status": "PASS",
+      "detail": "p=76 e=0 r=76"
+    },
+    {
+      "check": "1m both: SHORT proposal conservation",
+      "status": "PASS",
+      "detail": "p=90 e=1 r=89"
+    },
+    {
+      "check": "1m long_only: LONG proposal conservation",
+      "status": "PASS",
+      "detail": "p=77 e=1 r=76"
+    },
+    {
+      "check": "1m long_only: SHORT proposal conservation",
+      "status": "PASS",
+      "detail": "p=89 e=0 r=89"
+    },
+    {
+      "check": "1m long_only: SHORT executed == 0 AND reason recorded",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "1m short_only: LONG proposal conservation",
+      "status": "PASS",
+      "detail": "p=76 e=0 r=76"
+    },
+    {
+      "check": "1m short_only: SHORT proposal conservation",
+      "status": "PASS",
+      "detail": "p=90 e=1 r=89"
+    },
+    {
+      "check": "1m short_only: LONG executed == 0 AND reason recorded",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "BTCUSDT/bull (real, label=bull): engine completes",
+      "status": "PASS",
+      "detail": "trades=8"
+    },
+    {
+      "check": "BTCUSDT/bull: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "BTCUSDT/bull: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L87.5% S12.5%"
+    },
+    {
+      "check": "BTCUSDT/bull: final equity positive",
+      "status": "PASS",
+      "detail": "10557.4227"
+    },
+    {
+      "check": "XRPUSDT/bull (synthetic, label=bull): engine completes",
+      "status": "PASS",
+      "detail": "trades=7"
+    },
+    {
+      "check": "XRPUSDT/bull: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "XRPUSDT/bull: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L85.7% S14.3%"
+    },
+    {
+      "check": "XRPUSDT/bull: final equity positive",
+      "status": "PASS",
+      "detail": "11600.2826"
+    },
+    {
+      "check": "BTCUSDT/bear (real, label=chop): engine completes",
+      "status": "PASS",
+      "detail": "trades=8"
+    },
+    {
+      "check": "BTCUSDT/bear: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "BTCUSDT/bear: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L75.0% S25.0%"
+    },
+    {
+      "check": "BTCUSDT/bear: final equity positive",
+      "status": "PASS",
+      "detail": "10826.7697"
+    },
+    {
+      "check": "XRPUSDT/bear (real, label=bear): engine completes",
+      "status": "PASS",
+      "detail": "trades=9"
+    },
+    {
+      "check": "XRPUSDT/bear: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "XRPUSDT/bear: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L55.6% S44.4%"
+    },
+    {
+      "check": "XRPUSDT/bear: final equity positive",
+      "status": "PASS",
+      "detail": "9619.2134"
+    },
+    {
+      "check": "BTCUSDT/chop (synthetic, label=chop): engine completes",
+      "status": "PASS",
+      "detail": "trades=8"
+    },
+    {
+      "check": "BTCUSDT/chop: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "BTCUSDT/chop: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L25.0% S75.0%"
+    },
+    {
+      "check": "BTCUSDT/chop: final equity positive",
+      "status": "PASS",
+      "detail": "9560.9566"
+    },
+    {
+      "check": "XRPUSDT/chop (synthetic, label=chop): engine completes",
+      "status": "PASS",
+      "detail": "trades=8"
+    },
+    {
+      "check": "XRPUSDT/chop: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "XRPUSDT/chop: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L25.0% S75.0%"
+    },
+    {
+      "check": "XRPUSDT/chop: final equity positive",
+      "status": "PASS",
+      "detail": "9560.9566"
+    },
+    {
+      "check": "BTCUSDT/highvol (synthetic, label=highvol): engine completes",
+      "status": "PASS",
+      "detail": "trades=8"
+    },
+    {
+      "check": "BTCUSDT/highvol: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "BTCUSDT/highvol: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L25.0% S75.0%"
+    },
+    {
+      "check": "BTCUSDT/highvol: final equity positive",
+      "status": "PASS",
+      "detail": "10028.8344"
+    },
+    {
+      "check": "XRPUSDT/highvol (synthetic, label=highvol): engine completes",
+      "status": "PASS",
+      "detail": "trades=8"
+    },
+    {
+      "check": "XRPUSDT/highvol: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "XRPUSDT/highvol: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L25.0% S75.0%"
+    },
+    {
+      "check": "XRPUSDT/highvol: final equity positive",
+      "status": "PASS",
+      "detail": "10028.8344"
+    },
+    {
+      "check": "BTCUSDT/lowvol (synthetic, label=lowvol): engine completes",
+      "status": "PASS",
+      "detail": "trades=8"
+    },
+    {
+      "check": "BTCUSDT/lowvol: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "BTCUSDT/lowvol: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L25.0% S75.0%"
+    },
+    {
+      "check": "BTCUSDT/lowvol: final equity positive",
+      "status": "PASS",
+      "detail": "9507.7432"
+    },
+    {
+      "check": "XRPUSDT/lowvol (synthetic, label=lowvol): engine completes",
+      "status": "PASS",
+      "detail": "trades=8"
+    },
+    {
+      "check": "XRPUSDT/lowvol: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "XRPUSDT/lowvol: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L25.0% S75.0%"
+    },
+    {
+      "check": "XRPUSDT/lowvol: final equity positive",
+      "status": "PASS",
+      "detail": "9507.7432"
+    },
+    {
+      "check": "BTCUSDT/cascade (real, label=chop): engine completes",
+      "status": "PASS",
+      "detail": "trades=8"
+    },
+    {
+      "check": "BTCUSDT/cascade: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "BTCUSDT/cascade: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L75.0% S25.0%"
+    },
+    {
+      "check": "BTCUSDT/cascade: final equity positive",
+      "status": "PASS",
+      "detail": "10826.7697"
+    },
+    {
+      "check": "XRPUSDT/cascade (real, label=bear): engine completes",
+      "status": "PASS",
+      "detail": "trades=9"
+    },
+    {
+      "check": "XRPUSDT/cascade: deterministic (rerun identical)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "XRPUSDT/cascade: share accounting (L%+S%==100)",
+      "status": "PASS",
+      "detail": "L55.6% S44.4%"
+    },
+    {
+      "check": "XRPUSDT/cascade: final equity positive",
+      "status": "PASS",
+      "detail": "9619.2134"
+    },
+    {
+      "check": "conflict: SIGNAL_FLIP exit + opposite re-entry, no lockup",
+      "status": "PASS",
+      "detail": "n=2 first_reason=SIGNAL_FLIP"
+    },
+    {
+      "check": "conflict: same-day reversal blocked by cooldown AND recorded",
+      "status": "PASS",
+      "detail": "trades=1 rej={'REENTRY_COOLDOWN': 1}"
+    },
+    {
+      "check": "conflict: short_only mode still functional under conflict",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "check": "every trade notional <= equity * max_leverage",
+      "status": "PASS",
+      "detail": "worst=52.93"
+    },
+    {
+      "check": "equity never negative",
+      "status": "PASS",
+      "detail": "44.9171"
+    },
+    {
+      "check": "1m engine completes with tiny equity and positive final equity",
+      "status": "PASS",
+      "detail": "196.781"
+    },
+    {
+      "check": "engine survives a 3-day data gap",
+      "status": "PASS",
+      "detail": "trades=8 final=8995.0821"
+    }
+  ]
+}
