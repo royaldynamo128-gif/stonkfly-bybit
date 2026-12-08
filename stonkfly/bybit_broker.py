@@ -63,8 +63,20 @@ class BybitDemoBroker:
         # 2. Sync server time
         offset_ms = self.client.sync_server_time()
 
-        # 3. Check instrument specifications and 100x leverage support
-        info = self.client.fetch_instrument_info(symbol=self.symbol)
+        # 3. Check instrument specifications and 100x leverage support (with retry for cold-boot/network setup)
+        info = {}
+        for attempt in range(1, 6):
+            info = self.client.fetch_instrument_info(symbol=self.symbol)
+            if info:
+                break
+            if attempt < 5:
+                logger.warning(
+                    "Could not retrieve instrument info for %s from Bybit Demo (attempt %d/5); retrying in 2s...",
+                    self.symbol,
+                    attempt,
+                )
+                time.sleep(2.0)
+
         if not info:
             raise RuntimeError(f"Could not retrieve instrument info for {self.symbol} from Bybit Demo")
 
